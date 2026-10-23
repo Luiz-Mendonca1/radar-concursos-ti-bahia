@@ -1,0 +1,39 @@
+name: Radar Diário de Concursos TI - Bahia & Feira de Santana
+
+on:
+  schedule:
+    # Executa todos os dias às 10:00 UTC (07:00 Horário de Brasília / Bahia)
+    - cron: '0 10 * * *'
+  workflow_dispatch: # Permite disparo manual com 1 clique pela interface do GitHub Actions
+
+permissions:
+  contents: read
+
+jobs:
+  radar-ti-job:
+    name: Varredura Diária & Alerta Telegram
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: 📥 Checkout do Repositório
+        uses: actions/checkout@v4
+
+      - name: 🐍 Configurar Ambiente Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: 📦 Instalar Dependências
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: 🚀 Executar Varredura (Scraper + Gemini IA + Alerta Telegram)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python main.py
