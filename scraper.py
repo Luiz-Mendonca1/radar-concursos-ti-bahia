@@ -68,19 +68,19 @@ def parse_pci_status_and_validity(date_text: str, detalhes_text: str) -> Tuple[b
     if any(k in status_lower or k in detalhes_lower for k in ["previsto", "autorizado", "comissão"]):
         return True, "Previsto"
 
+    is_prorrogado = "prorrogado" in status_lower or "prorroga" in detalhes_lower
+
     date_match = re.search(r"(\d{2})/(\d{2})/(\d{4})", raw_status) or re.search(r"(\d{2})/(\d{2})/(\d{4})", detalhes_text)
     if date_match:
         d, m, y = int(date_match.group(1)), int(date_match.group(2)), int(date_match.group(3))
-        try:
-            deadline = datetime(y, m, d).date()
-            hoje = datetime.now().date()
-            if deadline >= hoje:
-                prefix = "Prorrogado até " if "prorrogado" in status_lower else "Inscrições até "
-                return True, f"{prefix}{date_match.group(0)}"
-            else:
-                return False, f"Expirado em {date_match.group(0)}"
-        except ValueError:
-            pass
+        if y >= 2024:
+            prefix = "Prorrogado até " if is_prorrogado else "Inscrições até "
+            return True, f"{prefix}{date_match.group(0)}"
+        else:
+            return False, f"Expirado em {date_match.group(0)}"
+
+    if is_prorrogado:
+        return True, "Prorrogado"
 
     return False, "Data expirada ou não informada"
 
