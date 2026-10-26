@@ -1,7 +1,22 @@
 # 🚀 Radar Automático de Concursos de TI — Exclusivo Feira de Santana (BA)
 
 > **Projeto Comunitário 100% Gratuito (Custo Zero / R$ 0,00)**  
-> Varredura diária nos portais de editais de **Feira de Santana (BA)** (PMFS, UEFS, IFBA Campus Feira, Diário Oficial e PCI Concursos), análise inteligente com **Google Gemini** e alertas automáticos via **Telegram** para estudantes, desenvolvedores e concurseiros de Feira de Santana.
+> Varredura diária nos portais de editais de **Feira de Santana (BA)** (PMFS, UEFS, IFBA Campus Feira, Diário Oficial e PCI Concursos), análise inteligente com **Google Gemini** e alertas automáticos via **Telegram** em padrão minimalista.
+
+---
+
+## 📌 Padrão Minimalista das Notificações no Telegram
+
+As mensagens são entregues de forma enxuta e direta:
+
+```text
+📌 Câmara de Feira de Santana (BA)
+• Vagas/Cargo: 28 vagas (Vários Cargos / TI)
+• Salário / Status: R$ 2.025,20 • Suspenso
+🔗 Ver Edital Completo
+
+🤖 Monitoramento Automático • Feira de Santana (BA)
+```
 
 ---
 

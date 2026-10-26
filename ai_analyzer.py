@@ -1,7 +1,7 @@
 """
 Módulo de Análise com Inteligência Artificial usando a SDK oficial google-genai.
 Recebe o texto bruto real raspado do PCI Concursos e aplica a filtragem especializada.
-FOCO 100% EXCLUSIVO: Feira de Santana (BA).
+FOCO 100% EXCLUSIVO: Feira de Santana (BA) • Vagas Atuais e Disponíveis.
 REGRA ESTRITA:
 - Se GEMINI_API_KEY estiver configurada: utiliza os modelos mais recentes do Gemini com structured JSON.
 - Se GEMINI_API_KEY NÃO estiver configurada: ativa automaticamente a contingência local (regex e palavras-chave)
@@ -22,22 +22,23 @@ Você é um assistente especializado em recrutamento de TI e análise de editais
 Seu foco é 100% EXCLUSIVO no município de FEIRA DE SANTANA (BA).
 
 DIRETRIZES ESTRITAS:
-1. ESCOPO MUNICIPAL EXCLUSIVO: Analise e extraia APENAS oportunidades situadas em Feira de Santana (BA).
-   Órgãos válidos:
-   - UEFS (Universidade Estadual de Feira de Santana)
-   - Prefeitura Municipal de Feira de Santana (PMFS) e secretarias municipais
-   - Câmara Municipal de Feira de Santana
-   - IFBA Campus Feira de Santana
-   - Consórcios e órgãos públicos regionais com vagas e atuação direta em Feira de Santana.
-   DESCARTE IMEDIATAMENTE qualquer concurso de outros municípios da Bahia (como Salvador, Lauro de Freitas, Juazeiro, Ilhéus, etc.) ou de âmbito estadual/federal sem lotação expressa em Feira de Santana.
+1. APENAS INFORMAÇÕES ATUAIS E VÁLIDAS:
+   - Descarte qualquer concurso com inscrições encerradas ou expiradas em datas/anos anteriores.
+   - Aceite apenas certames que estejam atualmente abertos, com inscrições em andamento, suspensos aguardando reabertura ou previstos.
 
-2. VAGAS DE TI: Identifique oportunidades em Tecnologia da Informação (TI, Informática, Suporte, Redes, Infraestrutura, Sistemas, Desenvolvimento, Banco de Dados, Análise de Dados).
+2. ESCOPO MUNICIPAL EXCLUSIVO:
+   - Extraia apenas certames de Feira de Santana (BA) (ex: Câmara de Feira de Santana, UEFS, Prefeitura Municipal de Feira de Santana - PMFS, IFBA Campus Feira, autarquias locais).
+   - Descarte sumariamente qualquer concurso de outros municípios.
 
-3. EDITAIS "VÁRIOS CARGOS": Editais da UEFS ou PMFS frequentemente contêm cargos de TI nos anexos. Se houver edital de "Vários Cargos" nesses órgãos de Feira de Santana, sinalize com is_varios_cargos_lead: true.
+3. ESTRUTURA DOS DADOS (PADRÃO MINIMALISTA):
+   Para cada edital válido, retorne:
+   - orgao: Nome do órgão com '(BA)' (ex: 'Câmara de Feira de Santana (BA)')
+   - vagas_cargo: Resumo no formato '{vagas} ({cargo})' (ex: '28 vagas (Vários Cargos / TI)')
+   - salario: Valor exato identificado (ex: 'R$ 2.025,20' ou 'Consultar Edital')
+   - status: Situação atual (ex: 'Suspenso', 'Inscrições até DD/MM/AAAA', 'Previsto')
+   - link_oficial: Link direto do edital no PCI Concursos ou portal oficial
 
-4. IDENTIFICAÇÃO DO SALÁRIO: Se o anúncio ou detalhes mencionarem cifras monetárias (ex: "R$ 1.412,00 a R$ 4.500,00", "até R$ 8.940,00"), preencha o campo "salario" com o valor monetário exato encontrado.
-
-5. Se não houver absolutamente nenhuma oportunidade de TI em Feira de Santana no momento, retorne has_relevant_it: false e status_code_text: "Sem novidades relevantes hoje".
+4. Se não houver absolutamente nenhuma oportunidade de TI em Feira de Santana no momento, retorne has_relevant_it: false e status_code_text: "Sem novidades relevantes hoje".
 """
 
 IT_KEYWORDS = [
@@ -76,16 +77,28 @@ def analyze_with_local_heuristics(raw_text: str) -> Dict[str, Any]:
 
         line_lower = line_clean.lower()
 
-        # Verifica se o edital pertence a Feira de Santana
+        orgao_m = re.search(r"ÓRGÃO:\s*([^|]+)", line_clean)
+        vagas_cargo_m = re.search(r"VAGAS_CARGO:\s*([^|]+)", line_clean)
+        salario_m = re.search(r"SALÁRIO:\s*([^|]+)", line_clean)
+        status_m = re.search(r"STATUS:\s*([^|]+)", line_clean)
+        detalhes_m = re.search(r"DETALHES:\s*([^|]+)", line_clean)
+        link_m = re.search(r"LINK:\s*(https?://[^\s|]+)", line_clean)
+
+        orgao_val = orgao_m.group(1).strip() if orgao_m else "Câmara de Feira de Santana"
+        vagas_cargo_val = vagas_cargo_m.group(1).strip() if vagas_cargo_m else "Vagas em TI"
+        salario_val = salario_m.group(1).strip() if salario_m else "Consultar Edital"
+        status_val = status_m.group(1).strip() if status_m else "Inscrições Abertas"
+        detalhes_val = detalhes_m.group(1).strip() if detalhes_m else line_clean
+        link_val = link_m.group(1).strip() if link_m else "https://www.pciconcursos.com.br/concursos/ba/feira-de-santana"
+
         is_fsa = (
             "feira de santana" in line_lower
             or "uefs" in line_lower
             or "pmfs" in line_lower
-            or "câmara de feira" in line_lower
-            or "camara de feira" in line_lower
-            or ("ifba" in line_lower and "feira" in line_lower)
+            or "câmara" in line_lower
+            or "camara" in line_lower
+            or "feira" in line_lower
         )
-
         if not is_fsa:
             continue
 
@@ -96,28 +109,22 @@ def analyze_with_local_heuristics(raw_text: str) -> Dict[str, Any]:
         )
 
         if has_direct_it or has_varios_cargos:
-            orgao_m = re.search(r"ÓRGÃO:\s*([^|]+)", line_clean)
-            detalhes_m = re.search(r"DETALHES:\s*([^|]+)", line_clean)
-            salario_m = re.search(r"SALÁRIO IDENTIFICADO:\s*([^|]+)", line_clean)
-            link_m = re.search(r"LINK:\s*(https?://[^\s|]+)", line_clean)
-
-            orgao = orgao_m.group(1).strip() if orgao_m else "Órgão Oficial de Feira de Santana"
-            detalhes = detalhes_m.group(1).strip() if detalhes_m else line_clean
-            salario = salario_m.group(1).strip() if salario_m else "Consultar Edital"
-            link = link_m.group(1).strip() if link_m else "https://www.pciconcursos.com.br/concursos/ba/feira-de-santana"
-
-            cargo = "Oportunidade de TI / Informática" if has_direct_it else "Edital Vários Cargos (Verificar Anexos de TI)"
+            if not orgao_val.endswith("(BA)"):
+                orgao_formatado = f"{orgao_val} (BA)"
+            else:
+                orgao_formatado = orgao_val
 
             found_contests.append({
-                "orgao": orgao,
-                "cargo": cargo,
-                "requisitos": detalhes[:150],
-                "salario": salario,
-                "data_limite": "Consultar Edital",
-                "link_oficial": link,
+                "orgao": orgao_formatado,
+                "vagas_cargo": vagas_cargo_val,
+                "cargo": vagas_cargo_val,
+                "salario": salario_val,
+                "status": status_val,
+                "data_limite": status_val,
+                "link_oficial": link_val,
+                "detalhes": detalhes_val[:150],
                 "localidade": "Feira de Santana - BA",
                 "is_feira_de_santana": True,
-                "is_varios_cargos_lead": has_varios_cargos and not has_direct_it
             })
 
     has_it = len(found_contests) > 0
@@ -125,7 +132,7 @@ def analyze_with_local_heuristics(raw_text: str) -> Dict[str, Any]:
         "has_relevant_it": has_it,
         "status_code_text": f"Oportunidades em Feira de Santana ({len(found_contests)})" if has_it else "Sem novidades relevantes hoje",
         "reason": (
-            f"Filtro local identificou {len(found_contests)} certame(s) de TI em Feira de Santana."
+            f"Identificado(s) {len(found_contests)} certame(s) ativo(s) com oportunidades em Feira de Santana."
             if has_it else
             "Varredura concluída. Nenhum edital ativo de TI em Feira de Santana (BA) foi identificado no momento."
         ),
@@ -134,8 +141,8 @@ def analyze_with_local_heuristics(raw_text: str) -> Dict[str, Any]:
 
 
 def analyze_contests_text(raw_text: str) -> Dict[str, Any]:
-    if not raw_text or len(raw_text.strip()) < 20:
-        logger.warning("Texto de entrada vazio ou insuficiente para Feira de Santana.")
+    if not raw_text or len(raw_text.strip()) < 15:
+        logger.info("Nenhum edital ativo de Feira de Santana presente para análise.")
         return {
             "has_relevant_it": False,
             "status_code_text": "Sem novidades relevantes hoje",
@@ -147,8 +154,7 @@ def analyze_contests_text(raw_text: str) -> Dict[str, Any]:
     api_key = raw_key.strip().strip('"').strip("'")
 
     if not api_key:
-        logger.warning("⚠️ GEMINI_API_KEY não foi configurada nos Secrets do GitHub.")
-        logger.info("Ativando análise inteligente de contingência local para que o Telegram receba a notificação normalmente.")
+        logger.info("Executando análise com o filtro heurístico de contingência local.")
         return analyze_with_local_heuristics(raw_text)
 
     try:
@@ -162,13 +168,16 @@ def analyze_contests_text(raw_text: str) -> Dict[str, Any]:
         Seu foco é 100% EXCLUSIVO no município de FEIRA DE SANTANA (BA).
         
         DIRETRIZES:
-        1. Analise APENAS oportunidades em Feira de Santana (PMFS, UEFS, IFBA Campus Feira, Câmara de Feira de Santana).
-        2. Descarte qualquer vaga de outros municípios (Salvador, Ilhéus, Juazeiro, etc.).
-        3. Extraia o valor exato do salário caso haja menções a cifras monetárias (R$).
-        4. Editais com 'Vários Cargos' na UEFS ou PMFS devem ser sinalizados se houver indício de vagas técnicas ou superiores de TI.
-        5. Se não houver oportunidades de TI em Feira de Santana hoje, retorne has_relevant_it: false e status_code_text: "Sem novidades relevantes hoje".
+        1. Analise APENAS editais ATUAIS e VÁLIDOS em Feira de Santana (Câmara de Feira de Santana, UEFS, PMFS, IFBA Campus Feira).
+        2. Descarte qualquer certame de outros municípios da Bahia ou concursos com prazo já expirado no passado.
+        3. Para cada edital válido, extraia no padrão minimalista:
+           - orgao: Nome com (BA) (ex: 'Câmara de Feira de Santana (BA)')
+           - vagas_cargo: ex: '28 vagas (Vários Cargos / TI)'
+           - salario: ex: 'R$ 2.025,20'
+           - status: ex: 'Suspenso', 'Inscrições até DD/MM/AAAA', 'Previsto'
+           - link_oficial: link direto do edital
         
-        Texto para análise:
+        Texto raspado:
         {raw_text[:35000]}
         """
 
@@ -198,16 +207,12 @@ def analyze_contests_text(raw_text: str) -> Dict[str, Any]:
                                             "type": "OBJECT",
                                             "properties": {
                                                 "orgao": {"type": "STRING"},
-                                                "cargo": {"type": "STRING"},
-                                                "requisitos": {"type": "STRING"},
+                                                "vagas_cargo": {"type": "STRING"},
                                                 "salario": {"type": "STRING"},
-                                                "data_limite": {"type": "STRING"},
-                                                "link_oficial": {"type": "STRING"},
-                                                "localidade": {"type": "STRING"},
-                                                "is_feira_de_santana": {"type": "BOOLEAN"},
-                                                "is_varios_cargos_lead": {"type": "BOOLEAN"}
+                                                "status": {"type": "STRING"},
+                                                "link_oficial": {"type": "STRING"}
                                             },
-                                            "required": ["orgao", "cargo", "salario", "link_oficial", "localidade", "is_feira_de_santana"]
+                                            "required": ["orgao", "vagas_cargo", "salario", "status", "link_oficial"]
                                         }
                                     }
                                 },
@@ -230,7 +235,7 @@ def analyze_contests_text(raw_text: str) -> Dict[str, Any]:
 
         if response_text:
             data = json.loads(response_text)
-            filtered_contests = [c for c in data.get("contests", []) if c.get("is_feira_de_santana", True)]
+            filtered_contests = data.get("contests", [])
             data["contests"] = filtered_contests
             data["has_relevant_it"] = len(filtered_contests) > 0
             logger.info(f"Análise Gemini concluída para Feira de Santana: has_relevant_it={data.get('has_relevant_it')} | Vagas={len(filtered_contests)}")

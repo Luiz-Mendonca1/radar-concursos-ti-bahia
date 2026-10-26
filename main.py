@@ -4,7 +4,7 @@ Orquestrador Principal: Buscador Automático de Concursos de TI - Exclusivo Feir
 Fluxo 100% Real e Resiliente:
 1. Web Scraping nos portais oficiais com foco exclusivo em Feira de Santana (scraper.py)
 2. Filtragem e análise com Google Gemini API ou Contingência Local (ai_analyzer.py)
-3. Notificação no Telegram Bot API (notifier.py)
+3. Notificação no Telegram Bot API em padrão minimalista (notifier.py)
 """
 
 import os
@@ -38,8 +38,8 @@ def main():
     logger.info(f"Ambiente: TELEGRAM_BOT_TOKEN={'✅ Configurado' if has_token else '❌ Ausente'}")
     logger.info(f"Ambiente: TELEGRAM_CHAT_ID={'✅ Configurado' if has_chat else 'ℹ️ Não definido (tentará auto-detectar via /start)'}")
 
-    # ETAPA 1: Raspagem no PCI Concursos (Exclusivo Feira de Santana)
-    logger.info("ETAPA 1: Executando Web Scraping exclusivo de Feira de Santana...")
+    # ETAPA 1: Raspagem no PCI Concursos (Exclusivo Feira de Santana - Apenas Atuais)
+    logger.info("ETAPA 1: Executando Web Scraping exclusivo de Feira de Santana (apenas vagas ativas)...")
     raw_text = ""
     try:
         raw_text = collect_real_contests_text()
@@ -48,7 +48,7 @@ def main():
 
     # ETAPA 2: Filtragem com Inteligência Artificial ou Contingência
     logger.info("ETAPA 2: Classificando oportunidades de TI em Feira de Santana...")
-    if raw_text and len(raw_text.strip()) >= 20:
+    if raw_text and len(raw_text.strip()) >= 15:
         try:
             analysis = analyze_contests_text(raw_text)
         except Exception as exc:
@@ -75,7 +75,7 @@ def main():
     logger.info(f"Resultado Feira de Santana: has_relevant_it={has_it} | status='{status_text}' | vagas={total_found}")
 
     # ETAPA 3: Disparo de Alerta no Telegram
-    logger.info("ETAPA 3: Disparando notificação diária para o Telegram...")
+    logger.info("ETAPA 3: Disparando notificação diária minimalista para o Telegram...")
     success = send_telegram_alert(analysis)
 
     if success:

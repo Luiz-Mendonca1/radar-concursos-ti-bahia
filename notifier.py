@@ -1,5 +1,5 @@
 """
-Módulo de Notificação para Telegram Bot API.
+Módulo de Notificação para Telegram Bot API em Padrão Minimalista.
 Dispara alertas para chat pessoal, grupo ou canal público (@canal) do Telegram.
 Foco 100% Exclusivo: Feira de Santana (BA).
 """
@@ -49,50 +49,50 @@ def resolve_chat_id_from_updates(bot_token: str) -> str | None:
 
 def build_telegram_html(analysis: Dict[str, Any]) -> str:
     """
-    Gera a mensagem formatada em HTML compatível com o Telegram,
-    com foco 100% exclusivo em Feira de Santana (BA).
+    Gera mensagem no padrão minimalista oficial solicitado:
+    📌 Câmara de Feira de Santana (BA)
+    • Vagas/Cargo: 28 vagas (Vários Cargos / TI)
+    • Salário / Status: R$ 2.025,20 • Suspenso
+    🔗 Ver Edital Completo
+
+    🤖 Monitoramento Automático • Feira de Santana (BA)
     """
     has_it = analysis.get("has_relevant_it", False)
-    status_text = analysis.get("status_code_text", "")
     contests: List[Dict[str, Any]] = analysis.get("contests", [])
 
-    data_hoje = datetime.now().strftime("%d/%m/%Y")
+    footer = "🤖 <i>Monitoramento Automático • Feira de Santana (BA)</i>"
 
-    # Caso 1: Sem vagas de TI em Feira de Santana hoje
-    if not has_it or len(contests) == 0 or status_text == "Sem novidades relevantes hoje":
-        lines = [
-            "🔍 <b>RADAR DE CONCURSOS TI — EXCLUSIVO FEIRA DE SANTANA (BA)</b>",
-            f"📅 <b>Atualização:</b> {data_hoje}\n",
-            "ℹ️ <b>Status:</b> <b>Sem novidades relevantes hoje.</b>\n",
-            "<i>A varredura automática nos editais de Feira de Santana (PMFS, UEFS, IFBA e órgãos locais) foi concluída com sucesso. "
-            "Nenhum certame ativo com vagas de TI foi identificado no momento.</i>\n",
-            "🔔 <i>Seguimos monitorando os portais oficiais diariamente. Você será avisado assim que surgir qualquer certame em Feira de Santana!</i>",
-            "\n🤖 <i>Automação GitHub Actions • Exclusivo Feira de Santana (BA)</i>"
-        ]
-        return "\n".join(lines)
-
-    # Caso 2: Oportunidades encontradas em Feira de Santana
-    lines = [
-        "🚨 <b>RADAR TI — EXCLUSIVO FEIRA DE SANTANA (BA)</b> 🚨",
-        f"📅 <b>Atualização:</b> {data_hoje}",
-        f"🎯 Oportunidades identificadas em Feira de Santana: <b>{len(contests)}</b>\n",
-        "📍 <b>=== OPORTUNIDADES EM FEIRA DE SANTANA ===</b>"
-    ]
-
-    for idx, item in enumerate(contests, 1):
-        salario = item.get("salario") or "Consultar Edital"
-        prazo = item.get("data_limite") or "Consultar Edital"
-        lines.append(
-            f"🌟 <b>{idx}. {item.get('orgao')}</b>\n"
-            f"   💼 <b>Cargo:</b> {item.get('cargo')}\n"
-            f"   💰 <b>Salário:</b> <code>{salario}</code>\n"
-            f"   📅 <b>Inscrições:</b> {prazo}\n"
-            f"   📍 <b>Local:</b> Feira de Santana - BA\n"
-            f"   🔗 <a href='{item.get('link_oficial')}'>Acessar Edital Oficial</a>\n"
+    # Caso 1: Sem vagas de TI abertas hoje
+    if not has_it or len(contests) == 0:
+        return (
+            "🔍 <b>Radar TI • Feira de Santana (BA)</b>\n"
+            "• <b>Status:</b> Sem novas vagas abertas hoje\n"
+            "<i>Varredura concluída nos editais oficiais. Seguimos monitorando diariamente!</i>\n\n"
+            f"{footer}"
         )
 
-    lines.append("🤖 <i>Monitoramento comunitário automatizado com GitHub Actions • Exclusivo Feira de Santana (BA)</i>")
-    return "\n".join(lines)
+    # Caso 2: Oportunidades atuais encontradas
+    cards = []
+    for item in contests:
+        orgao = (item.get("orgao") or "Órgão de Feira de Santana").strip()
+        if not orgao.endswith("(BA)"):
+            orgao = f"{orgao} (BA)"
+
+        vagas_cargo = item.get("vagas_cargo") or item.get("cargo") or "Vagas em TI"
+        salario = item.get("salario") or "Consultar Edital"
+        status = item.get("status") or item.get("data_limite") or "Inscrições Abertas"
+        link = item.get("link_oficial") or item.get("link") or "https://www.pciconcursos.com.br"
+
+        card = (
+            f"📌 <b>{orgao}</b>\n"
+            f"• <b>Vagas/Cargo:</b> {vagas_cargo}\n"
+            f"• <b>Salário / Status:</b> {salario} • <i>{status}</i>\n"
+            f"🔗 <a href='{link}'>Ver Edital Completo</a>"
+        )
+        cards.append(card)
+
+    cards_text = "\n\n".join(cards)
+    return f"{cards_text}\n\n{footer}"
 
 
 def send_telegram_alert(analysis: Dict[str, Any]) -> bool:
@@ -120,7 +120,7 @@ def send_telegram_alert(analysis: Dict[str, Any]) -> bool:
             logger.error("➡️ Como resolver:")
             logger.error("1. Abra o seu bot no Telegram e envie o comando /start.")
             logger.error("2. OU cadastre o seu Chat ID numérico (ex: 6848657150) no Secret TELEGRAM_CHAT_ID.")
-            logger.error("3. OU crie um canal público e coloque o arroba dele (ex: @concursosti_bahia).")
+            logger.error("3. OU crie um canal público e coloque o arroba dele (ex: @concursosti_feira).")
             return False
 
     message_text = build_telegram_html(analysis)
