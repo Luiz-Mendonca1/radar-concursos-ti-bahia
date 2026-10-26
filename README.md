@@ -1,7 +1,7 @@
-# 🚀 Radar Automático de Concursos de TI — Bahia & Feira de Santana
+# 🚀 Radar Automático de Concursos de TI — Exclusivo Feira de Santana (BA)
 
 > **Projeto Comunitário 100% Gratuito (Custo Zero / R$ 0,00)**  
-> Varredura diária nos portais de editais (PCI Concursos Bahia, Feira de Santana e Diário Oficial), análise inteligente com **Google Gemini** e alertas automáticos via **Telegram**.
+> Varredura diária nos portais de editais de **Feira de Santana (BA)** (PMFS, UEFS, IFBA Campus Feira, Diário Oficial e PCI Concursos), análise inteligente com **Google Gemini** e alertas automáticos via **Telegram** para estudantes, desenvolvedores e concurseiros de Feira de Santana.
 
 ---
 
@@ -46,4 +46,4 @@ O arquivo `.github/workflows/daily_radar.yml` está configurado com o agendament
 schedule:
   - cron: '0 10 * * *' # 10:00 UTC = 07:00 da manhã (Horário de Brasília/Bahia)
 ```
-Você também pode disparar manualmente a qualquer momento na aba **Actions** > **Radar Diário de Concursos TI** > **Run workflow**.
+Você também pode disparar manualmente a qualquer momento na aba **Actions** > **Radar Diário de Concursos TI - Exclusivo Feira de Santana (BA)** > **Run workflow**.

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Orquestrador Principal: Buscador Automático de Concursos de TI (Bahia & Feira de Santana)
+Orquestrador Principal: Buscador Automático de Concursos de TI - Exclusivo Feira de Santana (BA)
 Fluxo 100% Real e Resiliente:
-1. Web Scraping nos portais oficiais da Bahia (scraper.py)
+1. Web Scraping nos portais oficiais com foco exclusivo em Feira de Santana (scraper.py)
 2. Filtragem e análise com Google Gemini API ou Contingência Local (ai_analyzer.py)
 3. Notificação no Telegram Bot API (notifier.py)
 """
@@ -27,7 +27,7 @@ logger = logging.getLogger("ConcursosTIBot")
 
 def main():
     logger.info("==================================================================")
-    logger.info("🚀 INICIANDO MONITOR AUTOMÁTICO DE CONCURSOS DE TI - BAHIA & FEIRA")
+    logger.info("🚀 INICIANDO MONITOR DE CONCURSOS TI - EXCLUSIVO FEIRA DE SANTANA")
     logger.info("==================================================================")
 
     has_gemini = bool(os.environ.get("GEMINI_API_KEY", "").strip())
@@ -38,8 +38,8 @@ def main():
     logger.info(f"Ambiente: TELEGRAM_BOT_TOKEN={'✅ Configurado' if has_token else '❌ Ausente'}")
     logger.info(f"Ambiente: TELEGRAM_CHAT_ID={'✅ Configurado' if has_chat else 'ℹ️ Não definido (tentará auto-detectar via /start)'}")
 
-    # ETAPA 1: Raspagem no PCI Concursos
-    logger.info("ETAPA 1: Executando Web Scraping nos portais oficiais...")
+    # ETAPA 1: Raspagem no PCI Concursos (Exclusivo Feira de Santana)
+    logger.info("ETAPA 1: Executando Web Scraping exclusivo de Feira de Santana...")
     raw_text = ""
     try:
         raw_text = collect_real_contests_text()
@@ -47,8 +47,8 @@ def main():
         logger.error(f"Erro no módulo de scraping: {exc}")
 
     # ETAPA 2: Filtragem com Inteligência Artificial ou Contingência
-    logger.info("ETAPA 2: Classificando oportunidades de Tecnologia da Informação...")
-    if raw_text and len(raw_text.strip()) >= 30:
+    logger.info("ETAPA 2: Classificando oportunidades de TI em Feira de Santana...")
+    if raw_text and len(raw_text.strip()) >= 20:
         try:
             analysis = analyze_contests_text(raw_text)
         except Exception as exc:
@@ -60,11 +60,11 @@ def main():
                 "contests": []
             }
     else:
-        logger.info("Nenhum edital novo publicado hoje nos portais.")
+        logger.info("Nenhum edital ativo de Feira de Santana publicado hoje.")
         analysis = {
             "has_relevant_it": False,
             "status_code_text": "Sem novidades relevantes hoje",
-            "reason": "Varredura concluída. Portais oficiais sem novos editais abertos no momento.",
+            "reason": "Varredura concluída. Portais oficiais sem novos editais abertos em Feira de Santana no momento.",
             "contests": []
         }
 
@@ -72,14 +72,14 @@ def main():
     status_text = analysis.get("status_code_text", "")
     total_found = len(analysis.get("contests", []))
 
-    logger.info(f"Resultado da Classificação: has_relevant_it={has_it} | status='{status_text}' | vagas={total_found}")
+    logger.info(f"Resultado Feira de Santana: has_relevant_it={has_it} | status='{status_text}' | vagas={total_found}")
 
     # ETAPA 3: Disparo de Alerta no Telegram
     logger.info("ETAPA 3: Disparando notificação diária para o Telegram...")
     success = send_telegram_alert(analysis)
 
     if success:
-        logger.info("🎉 Sucesso total! Alerta diário entregue no Telegram.")
+        logger.info("🎉 Sucesso total! Alerta diário de Feira de Santana entregue no Telegram.")
         sys.exit(0)
     else:
         logger.error("❌ Falha no envio para o Telegram. Verifique as credenciais nos Secrets do GitHub Actions.")

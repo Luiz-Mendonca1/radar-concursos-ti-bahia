@@ -1,6 +1,6 @@
 """
-Módulo de Web Scraping Real para Concursos na Bahia e Feira de Santana.
-Coleta dados reais e dinâmicos do PCI Concursos Bahia e Feira de Santana.
+Módulo de Web Scraping Real para Concursos - Exclusivo Feira de Santana (BA).
+Coleta dados reais e dinâmicos do PCI Concursos com filtragem estrita para o município de Feira de Santana.
 """
 
 import logging
@@ -26,8 +26,6 @@ DEFAULT_HEADERS = {
 PCI_URLS = [
     "https://www.pciconcursos.com.br/concursos/ba/feira-de-santana",
     "https://www.pciconcursos.com.br/concursos/ba/",
-    "https://www.pciconcursos.com.br/concursos/nordeste/ba/",
-    "https://www.pciconcursos.com.br/concursos/nordeste/",
 ]
 
 
@@ -44,6 +42,27 @@ def extract_salary(text: str) -> Optional[str]:
         if match:
             return match.group(0).strip()
     return None
+
+
+def is_feira_de_santana_contest(url: str, orgao: str, detalhes: str) -> bool:
+    url_lower = url.lower()
+    orgao_lower = orgao.lower()
+    detalhes_lower = detalhes.lower()
+
+    if "feira-de-santana" in url_lower:
+        return True
+    if "feira de santana" in orgao_lower or "feira de santana" in detalhes_lower:
+        return True
+    if "uefs" in orgao_lower:
+        return True
+    if "pmfs" in orgao_lower:
+        return True
+    if "câmara de feira" in orgao_lower or "camara de feira" in orgao_lower:
+        return True
+    if "ifba" in orgao_lower and ("feira" in detalhes_lower or "campus feira" in detalhes_lower):
+        return True
+
+    return False
 
 
 def scrape_pci_real_url(url: str, timeout: int = 15) -> List[Dict[str, str]]:
@@ -77,13 +96,7 @@ def scrape_pci_real_url(url: str, timeout: int = 15) -> List[Dict[str, str]]:
             full_link = urljoin(url, href) if href else url
 
             if orgao_title and len(detalhes) > 5:
-                is_fsa = (
-                    "feira-de-santana" in url
-                    or "feira de santana" in orgao_title.lower()
-                    or "feira de santana" in detalhes.lower()
-                    or "uefs" in orgao_title.lower()
-                    or "pmfs" in orgao_title.lower()
-                )
+                is_fsa = is_feira_de_santana_contest(url, orgao_title, detalhes)
                 salario_identificado = extract_salary(detalhes)
                 items.append({
                     "orgao": orgao_title,
@@ -91,7 +104,7 @@ def scrape_pci_real_url(url: str, timeout: int = 15) -> List[Dict[str, str]]:
                     "salario": salario_identificado or "Consultar Edital",
                     "link": full_link,
                     "is_fsa": is_fsa,
-                    "localidade": "Feira de Santana - BA" if is_fsa else "Bahia (Demais Municípios)",
+                    "localidade": "Feira de Santana - BA" if is_fsa else "Outro Município da Bahia",
                     "fonte_url": url,
                 })
 
@@ -106,7 +119,7 @@ def scrape_pci_real_url(url: str, timeout: int = 15) -> List[Dict[str, str]]:
 
 
 def collect_real_contests_text() -> str:
-    logger.info("=== INICIANDO COLETA NO PCI CONCURSOS ===")
+    logger.info("=== INICIANDO COLETA NO PCI CONCURSOS (EXCLUSIVO FEIRA DE SANTANA) ===")
     all_extracted = []
 
     for url in PCI_URLS:
@@ -119,7 +132,7 @@ def collect_real_contests_text() -> str:
             logger.error(f"Erro ao processar URL {url}: {err}")
 
     if not all_extracted:
-        logger.warning("Nenhum edital bruto pôde ser raspado do PCI Concursos.")
+        logger.warning("Nenhum edital pôde ser raspado do PCI Concursos.")
         return ""
 
     seen = set()
@@ -130,21 +143,23 @@ def collect_real_contests_text() -> str:
             seen.add(key)
             unique_items.append(item)
 
-    logger.info(f"Total consolidado após deduplicação: {len(unique_items)} editais.")
+    # FILTRAGEM ESTRITA: Seleciona APENAS editais de Feira de Santana
+    fsa_items = [item for item in unique_items if item.get("is_fsa")]
+    logger.info(f"Filtro territorial aplicado: {len(fsa_items)} editais de Feira de Santana encontrados (de {len(unique_items)} no total raspado).")
+
+    if not fsa_items:
+        logger.info("Nenhum edital aberto de Feira de Santana encontrado no momento.")
+        return ""
 
     fsa_lines = []
-    ba_lines = []
-
-    for item in unique_items:
+    for item in fsa_items:
         entry_text = (
+            f"[LOCALIDADE: FEIRA DE SANTANA - EXCLUSIVO] "
             f"ÓRGÃO: {item['orgao']} | DETALHES: {item['detalhes']} | "
             f"SALÁRIO IDENTIFICADO: {item.get('salario', 'Consultar Edital')} | "
             f"LINK: {item['link']}"
         )
-        if item.get("is_fsa"):
-            fsa_lines.append(f"[LOCALIDADE: FEIRA DE SANTANA - FOCO LOCAL] {entry_text}")
-        else:
-            ba_lines.append(f"[LOCALIDADE: BAHIA - DEMAIS MUNICÍPIOS] {entry_text}")
+        fsa_lines.append(entry_text)
 
-    full_text = "\n".join(fsa_lines + ba_lines)
+    full_text = "\n".join(fsa_lines)
     return full_text

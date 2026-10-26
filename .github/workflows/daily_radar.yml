@@ -1,4 +1,4 @@
-name: Radar Diário de Concursos TI - Bahia & Feira de Santana
+name: Radar Diário de Concursos TI - Exclusivo Feira de Santana (BA)
 
 on:
   schedule:
@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   radar-ti-job:
-    name: Varredura Diária & Alerta Telegram
+    name: Varredura Diária Feira de Santana & Alerta Telegram
     runs-on: ubuntu-latest
     timeout-minutes: 15
 

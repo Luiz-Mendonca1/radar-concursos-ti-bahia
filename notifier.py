@@ -1,6 +1,7 @@
 """
 Módulo de Notificação para Telegram Bot API.
 Dispara alertas para chat pessoal, grupo ou canal público (@canal) do Telegram.
+Foco 100% Exclusivo: Feira de Santana (BA).
 """
 
 import os
@@ -47,64 +48,50 @@ def resolve_chat_id_from_updates(bot_token: str) -> str | None:
 
 
 def build_telegram_html(analysis: Dict[str, Any]) -> str:
+    """
+    Gera a mensagem formatada em HTML compatível com o Telegram,
+    com foco 100% exclusivo em Feira de Santana (BA).
+    """
     has_it = analysis.get("has_relevant_it", False)
     status_text = analysis.get("status_code_text", "")
     contests: List[Dict[str, Any]] = analysis.get("contests", [])
 
     data_hoje = datetime.now().strftime("%d/%m/%Y")
 
+    # Caso 1: Sem vagas de TI em Feira de Santana hoje
     if not has_it or len(contests) == 0 or status_text == "Sem novidades relevantes hoje":
         lines = [
-            "🔍 <b>RADAR DE CONCURSOS TI — BAHIA & FEIRA DE SANTANA</b>",
+            "🔍 <b>RADAR DE CONCURSOS TI — EXCLUSIVO FEIRA DE SANTANA (BA)</b>",
             f"📅 <b>Atualização:</b> {data_hoje}\n",
             "ℹ️ <b>Status:</b> <b>Sem novidades relevantes hoje.</b>\n",
-            "<i>A varredura automática nos editais de Feira de Santana e Bahia foi concluída com sucesso. "
-            "Nenhum edital ativo com vagas diretas de TI ou menção a 'Vários Cargos' em grandes órgãos com indício "
-            "de tecnologia foi encontrado no dia de hoje.</i>\n",
-            "🔔 <i>Seguimos monitorando os portais oficiais diariamente. Você será avisado assim que surgir qualquer certame relevante!</i>",
-            "\n🤖 <i>Automação GitHub Actions • Uso Comunitário Gratuito</i>"
+            "<i>A varredura automática nos editais de Feira de Santana (PMFS, UEFS, IFBA e órgãos locais) foi concluída com sucesso. "
+            "Nenhum certame ativo com vagas de TI foi identificado no momento.</i>\n",
+            "🔔 <i>Seguimos monitorando os portais oficiais diariamente. Você será avisado assim que surgir qualquer certame em Feira de Santana!</i>",
+            "\n🤖 <i>Automação GitHub Actions • Exclusivo Feira de Santana (BA)</i>"
         ]
         return "\n".join(lines)
 
-    fsa_items = [c for c in contests if c.get("is_feira_de_santana")]
-    other_items = [c for c in contests if not c.get("is_feira_de_santana")]
-
+    # Caso 2: Oportunidades encontradas em Feira de Santana
     lines = [
-        "🚨 <b>RADAR DE CONCURSOS TI — BAHIA & FEIRA DE SANTANA</b> 🚨",
+        "🚨 <b>RADAR TI — EXCLUSIVO FEIRA DE SANTANA (BA)</b> 🚨",
         f"📅 <b>Atualização:</b> {data_hoje}",
-        f"🎯 Oportunidades identificadas: <b>{len(contests)}</b>",
-        f"📍 Feira de Santana: <b>{len(fsa_items)}</b> | 🏛️ Bahia (Demais Municípios): <b>{len(other_items)}</b>\n",
+        f"🎯 Oportunidades identificadas em Feira de Santana: <b>{len(contests)}</b>\n",
+        "📍 <b>=== OPORTUNIDADES EM FEIRA DE SANTANA ===</b>"
     ]
 
-    if fsa_items:
-        lines.append("📍 <b>=== [1] FEIRA DE SANTANA (FOCO LOCAL) ===</b>")
-        for idx, item in enumerate(fsa_items, 1):
-            salario = item.get("salario") or "Consultar Edital"
-            prazo = item.get("data_limite") or "Consultar Edital"
-            lines.append(
-                f"🌟 <b>{idx}. {item.get('orgao')}</b>\n"
-                f"   💼 <b>Cargo:</b> {item.get('cargo')}\n"
-                f"   💰 <b>Salário:</b> <code>{salario}</code>\n"
-                f"   📅 <b>Inscrições:</b> {prazo}\n"
-                f"   📍 <b>Local:</b> {item.get('localidade')}\n"
-                f"   🔗 <a href='{item.get('link_oficial')}'>Acessar Edital Oficial</a>\n"
-            )
+    for idx, item in enumerate(contests, 1):
+        salario = item.get("salario") or "Consultar Edital"
+        prazo = item.get("data_limite") or "Consultar Edital"
+        lines.append(
+            f"🌟 <b>{idx}. {item.get('orgao')}</b>\n"
+            f"   💼 <b>Cargo:</b> {item.get('cargo')}\n"
+            f"   💰 <b>Salário:</b> <code>{salario}</code>\n"
+            f"   📅 <b>Inscrições:</b> {prazo}\n"
+            f"   📍 <b>Local:</b> Feira de Santana - BA\n"
+            f"   🔗 <a href='{item.get('link_oficial')}'>Acessar Edital Oficial</a>\n"
+        )
 
-    if other_items:
-        lines.append("🏛️ <b>=== [2] BAHIA (DEMAIS MUNICÍPIOS) ===</b>")
-        for idx, item in enumerate(other_items, 1):
-            salario = item.get("salario") or "Consultar Edital"
-            prazo = item.get("data_limite") or "Consultar Edital"
-            lines.append(
-                f"📌 <b>{idx}. {item.get('orgao')}</b>\n"
-                f"   💼 <b>Cargo:</b> {item.get('cargo')}\n"
-                f"   💰 <b>Salário:</b> <code>{salario}</code>\n"
-                f"   📅 <b>Inscrições:</b> {prazo}\n"
-                f"   📍 <b>Local:</b> {item.get('localidade')}\n"
-                f"   🔗 <a href='{item.get('link_oficial')}'>Ver Edital Oficial</a>\n"
-            )
-
-    lines.append("🤖 <i>Monitoramento comunitário automatizado com GitHub Actions & Google Gemini</i>")
+    lines.append("🤖 <i>Monitoramento comunitário automatizado com GitHub Actions • Exclusivo Feira de Santana (BA)</i>")
     return "\n".join(lines)
 
 
