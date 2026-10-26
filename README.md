@@ -1,11 +1,19 @@
-# Radar Automático de Concursos de TI — Bahia & Feira de Santana
+# 🚀 Radar Automático de Concursos de TI — Bahia & Feira de Santana
 
 > **Projeto Comunitário 100% Gratuito (Custo Zero / R$ 0,00)**  
 > Varredura diária nos portais de editais (PCI Concursos Bahia, Feira de Santana e Diário Oficial), análise inteligente com **Google Gemini** e alertas automáticos via **Telegram**.
 
 ---
 
-## Como Funciona o "Custo Zero" (R$ 0,00) Para Uso Comunitário
+## 🔑 Onde Obter a Chave Gratuita do Gemini (GEMINI_API_KEY)
+1. Acesse: **https://aistudio.google.com/app/apikey**
+2. Faça login com sua Conta Google.
+3. Clique no botão azul **"Create API key"** (Criar chave de API).
+4. Copie a chave gerada (iniciada por `AIzaSy...`). É 100% gratuita, sem necessidade de cartão de crédito.
+
+---
+
+## 💡 Como Funciona o "Custo Zero" (R$ 0,00) Para Uso Comunitário
 
 Este projeto foi desenhado para operar **eternamente sem gerar nenhuma fatura ou custo de hospedagem**:
 
@@ -18,16 +26,24 @@ Este projeto foi desenhado para operar **eternamente sem gerar nenhuma fatura ou
 
 ---
 
-## Como Compartilhar com a Comunidade (Canal Público no Telegram)
+## 🛠️ Passo a Passo para Ativar no GitHub Actions (3 Minutos)
 
-Para que qualquer pessoa em Feira de Santana e na Bahia possa receber os alertas sem que você precise cadastrar um por um:
+### 1. Criar o Repositório no GitHub
+Envie estes arquivos para um novo repositório no seu GitHub (pode ser Público ou Privado).
 
-1. **Crie um Canal Público no Telegram:**
-   - No app do Telegram, clique em **Novo Canal** (ex: `Concursos TI - Bahia`).
-   - Defina um link público (ex: `t.me/concursosti_bahia`).
-2. **Adicione o Bot como Administrador:**
-   - Adicione o seu bot (`@seu_bot_aqui`) como **Administrador** do canal com permissão de "Postar Mensagens".
-3. **Configure o Chat ID do Canal:**
-   - No GitHub Actions, defina o segredo `TELEGRAM_CHAT_ID` com o arroba do canal (ex: `@concursosti_bahia`).
-4. **Divulgue o link:**
-   - Qualquer estudante, grupo de faculdade (UEFS, IFBA, etc.) ou cidadão pode entrar no canal pelo link e receber os alertas todos os dias às 07:00 da manhã!
+### 2. Cadastrar as Credenciais (GitHub Secrets)
+No seu repositório no GitHub, acesse:
+**Settings** > **Secrets and variables** > **Actions** > **New repository secret**
+
+Adicione os 3 segredos:
+1. `GEMINI_API_KEY`: Sua chave gratuita de https://aistudio.google.com/app/apikey
+2. `TELEGRAM_BOT_TOKEN`: O token que você recebeu do `@BotFather`.
+3. `TELEGRAM_CHAT_ID`: O ID do seu chat pessoal (`6848657150`) ou o `@nome_do_canal` público.
+
+### 3. Pronto! O Workflow Rodará Sozinho
+O arquivo `.github/workflows/daily_radar.yml` está configurado com o agendamento:
+```yaml
+schedule:
+  - cron: '0 10 * * *' # 10:00 UTC = 07:00 da manhã (Horário de Brasília/Bahia)
+```
+Você também pode disparar manualmente a qualquer momento na aba **Actions** > **Radar Diário de Concursos TI** > **Run workflow**.

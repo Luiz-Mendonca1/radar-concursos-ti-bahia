@@ -4,7 +4,7 @@ on:
   schedule:
     # Executa todos os dias às 10:00 UTC (07:00 Horário de Brasília / Bahia)
     - cron: '0 10 * * *'
-  workflow_dispatch: # Permite disparo manual com 1 clique pela interface do GitHub Actions
+  workflow_dispatch: # Permite disparo manual a qualquer momento com 1 clique pela interface do GitHub
 
 permissions:
   contents: read
@@ -30,10 +30,33 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: 🚀 Executar Varredura (Scraper + Gemini IA + Alerta Telegram)
+      - name: 🔍 Diagnóstico Prévio dos Segredos
+        run: |
+          echo "=============================================="
+          echo "🔍 VERIFICANDO SEGREDOS CONFIGURADOS NO GITHUB"
+          echo "=============================================="
+          if [ -z "${{ secrets.TELEGRAM_BOT_TOKEN }}" ]; then
+            echo "::error::❌ Secret TELEGRAM_BOT_TOKEN não foi cadastrado no repositório! O envio falhará."
+          else
+            echo "✅ TELEGRAM_BOT_TOKEN configurado."
+          fi
+
+          if [ -z "${{ secrets.TELEGRAM_CHAT_ID }}" ]; then
+            echo "::warning::⚠️ Secret TELEGRAM_CHAT_ID não definido. O bot tentará auto-detectar via /start."
+          else
+            echo "✅ TELEGRAM_CHAT_ID configurado."
+          fi
+
+          if [ -z "${{ secrets.GEMINI_API_KEY }}" ]; then
+            echo "::warning::⚠️ Secret GEMINI_API_KEY não definido. O robô usará filtro heurístico de contingência."
+          else
+            echo "✅ GEMINI_API_KEY configurada."
+          fi
+
+      - name: 🚀 Executar Varredura e Notificação (Scraper + IA + Telegram)
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
-          python main.py
+          python -u main.py
