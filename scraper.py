@@ -63,17 +63,17 @@ def parse_pci_status_and_validity(date_text: str, detalhes_text: str) -> Tuple[b
         return False, "Cancelado / Encerrado"
 
     if "suspenso" in status_lower or "suspende" in status_lower or "suspenso" in detalhes_lower:
-        return True, "Suspenso"
+        return False, "Suspenso"
 
     if any(k in status_lower or k in detalhes_lower for k in ["previsto", "autorizado", "comissão"]):
-        return True, "Previsto"
+        return False, "Previsto"
 
     is_prorrogado = "prorrogado" in status_lower or "prorroga" in detalhes_lower
 
     date_match = re.search(r"(\d{2})/(\d{2})/(\d{4})", raw_status) or re.search(r"(\d{2})/(\d{2})/(\d{4})", detalhes_text)
     if date_match:
         d, m, y = int(date_match.group(1)), int(date_match.group(2)), int(date_match.group(3))
-        if y >= 2024:
+        if y >= 2026:
             prefix = "Prorrogado até " if is_prorrogado else "Inscrições até "
             return True, f"{prefix}{date_match.group(0)}"
         else:
@@ -165,14 +165,17 @@ def scrape_pci_real_url(url: str, timeout: int = 15) -> List[Dict[str, str]]:
                 clean_orgao = clean_orgao_name(orgao_title)
 
                 is_ti = any(k in detalhes.lower() or k in orgao_title.lower() for k in [
-                    "informática", "ti", "computação", "sistemas", "tecnologia", "desenvolvedor", "redes", "suporte"
+                    "informática", "ti", "computação", "sistemas", "tecnologia", "desenvolvedor", "redes", "suporte", "dados", "software"
                 ])
-                if "vários cargos" in detalhes.lower():
+                has_varios_cargos = "vários cargos" in detalhes.lower() or "diversos cargos" in detalhes.lower()
+
+                if not (is_ti or has_varios_cargos):
+                    continue
+
+                if has_varios_cargos:
                     vagas_cargo = f"{vagas} (Vários Cargos / TI)"
-                elif is_ti:
-                    vagas_cargo = f"{vagas} (Tecnologia da Informação)"
                 else:
-                    vagas_cargo = f"{vagas} ({detalhes[:40]})"
+                    vagas_cargo = f"{vagas} (Tecnologia da Informação)"
 
                 items.append({
                     "orgao": clean_orgao,

@@ -22,23 +22,24 @@ Você é um assistente especializado em recrutamento de TI e análise de editais
 Seu foco é 100% EXCLUSIVO no município de FEIRA DE SANTANA (BA).
 
 DIRETRIZES ESTRITAS:
-1. APENAS INFORMAÇÕES ATUAIS E VÁLIDAS:
-   - Descarte qualquer concurso com inscrições encerradas ou expiradas em datas/anos anteriores.
-   - Aceite apenas certames que estejam atualmente abertos, com inscrições em andamento, suspensos aguardando reabertura ou previstos.
+1. APENAS INFORMAÇÕES ATUAIS COM INSCRIÇÃO ABERTA:
+   - Descarte qualquer concurso com inscrições encerradas ou expiradas em datas/anos anteriores (2024, 2025).
+   - Descarte certames suspensos (ex: Câmara de Feira de Santana está suspensa, logo não possui inscrição aberta).
+   - Aceite APENAS certames que estejam atualmente abertos e recebendo inscrições na área de Tecnologia da Informação em Feira de Santana.
 
 2. ESCOPO MUNICIPAL EXCLUSIVO:
-   - Extraia apenas certames de Feira de Santana (BA) (ex: Câmara de Feira de Santana, UEFS, Prefeitura Municipal de Feira de Santana - PMFS, IFBA Campus Feira, autarquias locais).
+   - Extraia apenas certames de Feira de Santana (BA) (ex: Prefeitura Municipal de Feira de Santana - PMFS, FESF-SUS em Feira, UEFS, IFBA Campus Feira).
    - Descarte sumariamente qualquer concurso de outros municípios.
 
 3. ESTRUTURA DOS DADOS (PADRÃO MINIMALISTA):
-   Para cada edital válido, retorne:
-   - orgao: Nome do órgão com '(BA)' (ex: 'Câmara de Feira de Santana (BA)')
-   - vagas_cargo: Resumo no formato '{vagas} ({cargo})' (ex: '28 vagas (Vários Cargos / TI)')
-   - salario: Valor exato identificado (ex: 'R$ 2.025,20' ou 'Consultar Edital')
-   - status: Situação atual (ex: 'Suspenso', 'Inscrições até DD/MM/AAAA', 'Previsto')
+   Para cada edital válido com inscrição aberta, retorne:
+   - orgao: Nome do órgão com '(BA)' (ex: 'FESF-SUS - Fundação Estatal Saúde da Família (BA)')
+   - vagas_cargo: Resumo no formato '{vagas} ({cargo})' (ex: '1 vaga (Operador de Sistemas / TI)')
+   - salario: Valor exato identificado (ex: 'até R$ 12.010,20')
+   - status: Situação da inscrição (ex: 'Inscrições até 03/03/2026', 'Prorrogado até 02/02/2026')
    - link_oficial: Link direto do edital no PCI Concursos ou portal oficial
 
-4. Se não houver absolutamente nenhuma oportunidade de TI em Feira de Santana no momento, retorne has_relevant_it: false e status_code_text: "Sem novidades relevantes hoje".
+4. Se não houver absolutamente nenhuma oportunidade de TI com inscrição aberta em Feira de Santana no momento, retorne has_relevant_it: false e status_code_text: "Sem novidades relevantes hoje".
 """
 
 IT_KEYWORDS = [
@@ -100,6 +101,10 @@ def analyze_with_local_heuristics(raw_text: str) -> Dict[str, Any]:
             or "feira" in line_lower
         )
         if not is_fsa:
+            continue
+
+        status_l = status_val.lower()
+        if any(x in status_l for x in ["suspenso", "cancelado", "encerrado", "expirado"]):
             continue
 
         has_direct_it = any(kw in line_lower for kw in IT_KEYWORDS)
