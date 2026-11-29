@@ -60,12 +60,12 @@ def build_telegram_html(analysis: Dict[str, Any]) -> str:
     has_it = analysis.get("has_relevant_it", False)
     contests: List[Dict[str, Any]] = analysis.get("contests", [])
 
-    footer = "🤖 <i>Monitoramento Automático • Feira de Santana (BA)</i>"
+    footer = "🤖 <i>Monitoramento Automático • Feira de Santana e Região (BA)</i>"
 
     # Caso 1: Sem vagas de TI abertas hoje
     if not has_it or len(contests) == 0:
         return (
-            "🔍 <b>Radar TI • Feira de Santana (BA)</b>\n"
+            "🔍 <b>Radar TI • Feira de Santana e Região (BA)</b>\n"
             "• <b>Status:</b> Sem novas vagas abertas hoje\n"
             "<i>Varredura concluída nos editais oficiais. Seguimos monitorando diariamente!</i>\n\n"
             f"{footer}"

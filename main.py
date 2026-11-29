@@ -1,89 +1,179 @@
 #!/usr/bin/env python3
-"""
-Orquestrador Principal: Buscador Automático de Concursos de TI - Exclusivo Feira de Santana (BA)
-Fluxo 100% Real e Resiliente:
-1. Web Scraping nos portais oficiais com foco exclusivo em Feira de Santana (scraper.py)
-2. Filtragem e análise com Google Gemini API ou Contingência Local (ai_analyzer.py)
-3. Notificação no Telegram Bot API em padrão minimalista (notifier.py)
-"""
+"""Daily monitor for validated IT public-service opportunities near Feira de Santana."""
 
-import os
-import sys
 import logging
+import os
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Dict, List
+
 from dotenv import load_dotenv
 
-load_dotenv()
-
-from scraper import collect_real_contests_text
-from ai_analyzer import analyze_contests_text
+from ai_analyzer import analyze_contests_text, get_api_keys
 from notifier import send_telegram_alert
+from scraper import Contest, scrape_contests
+
+PROJECT_ROOT = Path(__file__).resolve().parent
+DATABASE_DEFAULT = PROJECT_ROOT / "data" / "radar.sqlite3"
 
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
 logger = logging.getLogger("ConcursosTIBot")
 
 
-def main():
-    logger.info("==================================================================")
-    logger.info("🚀 INICIANDO MONITOR DE CONCURSOS TI - EXCLUSIVO FEIRA DE SANTANA")
-    logger.info("==================================================================")
+def build_candidate_text(contests: List[Contest]) -> str:
+    lines = []
+    for contest in contests:
+        roles = ", ".join(contest.roles)
+        link = contest.official_urls[0] if contest.official_urls else contest.source_urls[0]
+        lines.append(
+            f"ÓRGÃO: {contest.title} | "
+            f"VAGAS_CARGO: {roles} | "
+            "SALÁRIO: Consultar Edital | "
+            f"STATUS: Prazo de inscrição até {contest.deadline.strftime('%d/%m/%Y')} | "
+            f"DETALHES: Vaga de TI em {contest.municipality} | "
+            f"LINK: {link}"
+        )
+    return "\n".join(lines)
 
-    has_gemini = bool(os.environ.get("GEMINI_API_KEY", "").strip())
-    has_token = bool(os.environ.get("TELEGRAM_BOT_TOKEN", "").strip())
-    has_chat = bool(os.environ.get("TELEGRAM_CHAT_ID", "").strip())
 
-    logger.info(f"Ambiente: GEMINI_API_KEY={'✅ Configurada' if has_gemini else '⚠️ Ausente (usará contingência)'}")
-    logger.info(f"Ambiente: TELEGRAM_BOT_TOKEN={'✅ Configurado' if has_token else '❌ Ausente'}")
-    logger.info(f"Ambiente: TELEGRAM_CHAT_ID={'✅ Configurado' if has_chat else 'ℹ️ Não definido (tentará auto-detectar via /start)'}")
-
-    # ETAPA 1: Raspagem no PCI Concursos (Exclusivo Feira de Santana - Apenas Atuais)
-    logger.info("ETAPA 1: Executando Web Scraping exclusivo de Feira de Santana (apenas vagas ativas)...")
-    raw_text = ""
-    try:
-        raw_text = collect_real_contests_text()
-    except Exception as exc:
-        logger.error(f"Erro no módulo de scraping: {exc}")
-
-    # ETAPA 2: Filtragem com Inteligência Artificial ou Contingência
-    logger.info("ETAPA 2: Classificando oportunidades de TI em Feira de Santana...")
-    if raw_text and len(raw_text.strip()) >= 15:
-        try:
-            analysis = analyze_contests_text(raw_text)
-        except Exception as exc:
-            logger.error(f"Aviso durante a análise de IA: {exc}. Usando fallback seguro.")
-            analysis = {
-                "has_relevant_it": False,
-                "status_code_text": "Sem novidades relevantes hoje",
-                "reason": "Processamento concluído com segurança.",
-                "contests": []
-            }
-    else:
-        logger.info("Nenhum edital ativo de Feira de Santana publicado hoje.")
-        analysis = {
+def build_notification_analysis(contests: List[Contest]) -> Dict[str, object]:
+    if not contests:
+        return {
             "has_relevant_it": False,
             "status_code_text": "Sem novidades relevantes hoje",
-            "reason": "Varredura concluída. Portais oficiais sem novos editais abertos em Feira de Santana no momento.",
-            "contests": []
+            "reason": "Nenhum concurso válido de TI encontrado na região.",
+            "contests": [],
         }
 
-    has_it = analysis.get("has_relevant_it", False)
-    status_text = analysis.get("status_code_text", "")
-    total_found = len(analysis.get("contests", []))
+    raw_analysis = analyze_contests_text(build_candidate_text(contests))
+    allowed_links = {
+        link
+        for contest in contests
+        for link in contest.source_urls + contest.official_urls
+    }
 
-    logger.info(f"Resultado Feira de Santana: has_relevant_it={has_it} | status='{status_text}' | vagas={total_found}")
+    # Gemini may help classify the already validated records, but cannot create
+    # a notification or change the source-confirmed details.
+    accepted_links = set()
+    for item in raw_analysis.get("contests", []):
+        if not isinstance(item, dict):
+            continue
+        link = item.get("link_oficial") or item.get("link")
+        if isinstance(link, str) and link in allowed_links:
+            accepted_links.add(link)
+    selected = [
+        contest
+        for contest in contests
+        if any(link in accepted_links for link in contest.source_urls + contest.official_urls)
+    ]
+    if not selected:
+        selected = contests
 
-    # ETAPA 3: Disparo de Alerta no Telegram
-    logger.info("ETAPA 3: Disparando notificação diária minimalista para o Telegram...")
-    success = send_telegram_alert(analysis)
+    notification_items = []
+    for contest in selected:
+        official_link = contest.official_urls[0] if contest.official_urls else contest.source_urls[0]
+        notification_items.append(
+            {
+                "orgao": contest.title,
+                "vagas_cargo": ", ".join(contest.roles),
+                "salario": "Consultar Edital",
+                "status": f"Prazo de inscrição até {contest.deadline.strftime('%d/%m/%Y')}",
+                "link_oficial": official_link,
+                "localidade": f"{contest.municipality} - BA",
+            }
+        )
 
-    if success:
-        logger.info("🎉 Sucesso total! Alerta diário de Feira de Santana entregue no Telegram.")
-        sys.exit(0)
-    else:
-        logger.error("❌ Falha no envio para o Telegram. Verifique as credenciais nos Secrets do GitHub Actions.")
-        sys.exit(1)
+    return {
+        "has_relevant_it": True,
+        "status_code_text": f"Oportunidades de TI na região ({len(notification_items)})",
+        "reason": "Oportunidades verificadas nas fontes de concursos.",
+        "contests": notification_items,
+    }
+
+
+def open_database(database_path: Path) -> sqlite3.Connection:
+    database_path.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(database_path)
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS sent_contests (
+            contest_key TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            municipality TEXT NOT NULL,
+            deadline TEXT NOT NULL,
+            sent_at TEXT NOT NULL
+        )
+        """
+    )
+    connection.commit()
+    return connection
+
+
+def was_sent(connection: sqlite3.Connection, contest_key: str) -> bool:
+    return connection.execute(
+        "SELECT 1 FROM sent_contests WHERE contest_key = ?",
+        (contest_key,),
+    ).fetchone() is not None
+
+
+def record_sent(connection: sqlite3.Connection, contest: Contest) -> None:
+    connection.execute(
+        """
+        INSERT INTO sent_contests (contest_key, title, municipality, deadline, sent_at)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        (
+            contest.key,
+            contest.title,
+            contest.municipality,
+            contest.deadline.isoformat(),
+            datetime.now(timezone.utc).isoformat(),
+        ),
+    )
+    connection.commit()
+
+
+def main() -> None:
+    load_dotenv(PROJECT_ROOT / ".env")
+    api_keys = get_api_keys()
+    logger.info(
+        "Chaves Gemini configuradas: %d",
+        len(api_keys),
+    )
+
+    database_path = Path(os.getenv("DATABASE_PATH", str(DATABASE_DEFAULT)))
+    if not database_path.is_absolute():
+        database_path = PROJECT_ROOT / database_path
+
+    contests = scrape_contests()
+    logger.info("O coletor validou %d oportunidade(s) na região.", len(contests))
+    if not contests:
+        logger.info("Nenhum alerta enviado: não há concurso válido de TI para notificar.")
+        return
+
+    connection = open_database(database_path)
+    try:
+        new_contests = [
+            contest for contest in contests
+            if not was_sent(connection, contest.key)
+        ]
+        if not new_contests:
+            logger.info("Nenhuma oportunidade nova; todos os alertas já foram enviados.")
+            return
+
+        analysis = build_notification_analysis(new_contests)
+        if send_telegram_alert(analysis):
+            for contest in new_contests:
+                record_sent(connection, contest)
+            logger.info("Alerta enviado para %d oportunidade(s).", len(new_contests))
+        else:
+            raise RuntimeError("O Telegram não confirmou o envio do alerta.")
+    finally:
+        connection.close()
 
 
 if __name__ == "__main__":

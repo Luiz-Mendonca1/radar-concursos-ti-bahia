@@ -3,8 +3,8 @@ Módulo de Análise com Inteligência Artificial usando a SDK oficial google-gen
 Recebe o texto bruto real raspado do PCI Concursos e aplica a filtragem especializada.
 FOCO 100% EXCLUSIVO: Feira de Santana (BA) • Vagas Atuais e Disponíveis.
 REGRA ESTRITA:
-- Se GEMINI_API_KEY estiver configurada: utiliza os modelos mais recentes do Gemini com structured JSON.
-- Se GEMINI_API_KEY NÃO estiver configurada: ativa automaticamente a contingência local (regex e palavras-chave)
+- Aceita GEMINI_API_KEYS/API_KEYS com várias chaves ou GEMINI_API_KEY para compatibilidade.
+- Sem chave configurada, ativa a contingência local (regex e palavras-chave)
   sem lançar exceção ou quebrar o fluxo do Telegram no GitHub Actions!
 """
 
@@ -13,6 +13,7 @@ import re
 import json
 import logging
 import time
+import unicodedata
 from typing import Dict, Any, List
 
 logger = logging.getLogger("AiAnalyzer")
@@ -22,14 +23,10 @@ Você é um assistente especializado em recrutamento de TI e análise de editais
 Seu foco é 100% EXCLUSIVO no município de FEIRA DE SANTANA (BA).
 
 DIRETRIZES ESTRITAS:
-1. APENAS INFORMAÇÕES ATUAIS COM INSCRIÇÃO ABERTA:
-   - Descarte qualquer concurso com inscrições encerradas ou expiradas em datas/anos anteriores (2024, 2025).
-   - Descarte certames suspensos (ex: Câmara de Feira de Santana está suspensa, logo não possui inscrição aberta).
-   - Aceite APENAS certames que estejam atualmente abertos e recebendo inscrições na área de Tecnologia da Informação em Feira de Santana.
-
-2. ESCOPO MUNICIPAL EXCLUSIVO:
-   - Extraia apenas certames de Feira de Santana (BA) (ex: Prefeitura Municipal de Feira de Santana - PMFS, FESF-SUS em Feira, UEFS, IFBA Campus Feira).
-   - Descarte sumariamente qualquer concurso de outros municípios.
+1. Considere apenas oportunidades de TI validadas pelo coletor, com inscrição em andamento
+   ou edital publicado nos últimos 30 dias e prazo futuro claramente informado.
+2. Aceite Feira de Santana e cidades próximas indicadas nos dados recebidos; não invente
+   cidades, cargos, prazos, salários nem editais.
 
 3. ESTRUTURA DOS DADOS (PADRÃO MINIMALISTA):
    Para cada edital válido com inscrição aberta, retorne:
@@ -39,7 +36,7 @@ DIRETRIZES ESTRITAS:
    - status: Situação da inscrição (ex: 'Inscrições até 03/03/2026', 'Prorrogado até 02/02/2026')
    - link_oficial: Link direto do edital no PCI Concursos ou portal oficial
 
-4. Se não houver absolutamente nenhuma oportunidade de TI com inscrição aberta em Feira de Santana no momento, retorne has_relevant_it: false e status_code_text: "Sem novidades relevantes hoje".
+4. Se não houver oportunidade válida nos dados, retorne has_relevant_it: false.
 """
 
 IT_KEYWORDS = [
@@ -55,6 +52,33 @@ FSA_ORGANS = [
     "uefs", "feira de santana", "pmfs",
     "prefeitura de feira", "câmara de feira", "camara de feira", "ifba",
 ]
+
+NEARBY_MUNICIPALITIES = (
+    "feira de santana", "agua fria", "amelia rodrigues", "anguera",
+    "antonio cardoso", "aramari", "cabaceiras do paraguacu", "cachoeira",
+    "conceicao da feira", "conceicao do jacuipe", "coracao de maria",
+    "cruz das almas", "governador mangabeira", "ipecaeta", "irara",
+    "muritiba", "ouricangas", "pedrao", "saubara", "santa barbara",
+    "santanopolis", "santo amaro", "sao felix", "sao goncalo dos campos",
+    "sao sebastiao do passe", "sapeacu", "tanquinho", "teodoro sampaio",
+    "terra nova",
+)
+
+
+def get_api_keys() -> List[str]:
+    keys: List[str] = []
+    for variable in ("GEMINI_API_KEYS", "API_KEYS", "GEMINI_API_KEY"):
+        configured = os.environ.get(variable, "")
+        for value in re.split(r"[,;\n]", configured):
+            key = value.strip().strip('"').strip("'")
+            if key and key not in keys:
+                keys.append(key)
+    return keys
+
+
+def normalize_text(value: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", value.casefold())
+    return "".join(char for char in decomposed if not unicodedata.combining(char))
 
 
 def analyze_with_local_heuristics(raw_text: str) -> Dict[str, Any]:
@@ -76,7 +100,7 @@ def analyze_with_local_heuristics(raw_text: str) -> Dict[str, Any]:
         if not line_clean:
             continue
 
-        line_lower = line_clean.lower()
+        line_lower = normalize_text(line_clean)
 
         orgao_m = re.search(r"ÓRGÃO:\s*([^|]+)", line_clean)
         vagas_cargo_m = re.search(r"VAGAS_CARGO:\s*([^|]+)", line_clean)
@@ -92,15 +116,7 @@ def analyze_with_local_heuristics(raw_text: str) -> Dict[str, Any]:
         detalhes_val = detalhes_m.group(1).strip() if detalhes_m else line_clean
         link_val = link_m.group(1).strip() if link_m else "https://www.pciconcursos.com.br/concursos/ba/feira-de-santana"
 
-        is_fsa = (
-            "feira de santana" in line_lower
-            or "uefs" in line_lower
-            or "pmfs" in line_lower
-            or "câmara" in line_lower
-            or "camara" in line_lower
-            or "feira" in line_lower
-        )
-        if not is_fsa:
+        if not any(city in line_lower for city in NEARBY_MUNICIPALITIES):
             continue
 
         status_l = status_val.lower()
@@ -155,10 +171,9 @@ def analyze_contests_text(raw_text: str) -> Dict[str, Any]:
             "contests": []
         }
 
-    raw_key = os.environ.get("GEMINI_API_KEY", "")
-    api_key = raw_key.strip().strip('"').strip("'")
+    api_keys = get_api_keys()
 
-    if not api_key:
+    if not api_keys:
         logger.info("Executando análise com o filtro heurístico de contingência local.")
         return analyze_with_local_heuristics(raw_text)
 
@@ -166,21 +181,20 @@ def analyze_contests_text(raw_text: str) -> Dict[str, Any]:
         from google import genai
         from google.genai import types
 
-        client = genai.Client(api_key=api_key)
-
         prompt = f"""
         Você é um assistente especializado em recrutamento de TI e análise de editais de concursos públicos.
-        Seu foco é 100% EXCLUSIVO no município de FEIRA DE SANTANA (BA).
+        Considere Feira de Santana e as cidades próximas mencionadas explicitamente nos dados.
         
         DIRETRIZES:
-        1. Analise APENAS editais ATUAIS e VÁLIDOS em Feira de Santana (Câmara de Feira de Santana, UEFS, PMFS, IFBA Campus Feira).
-        2. Descarte qualquer certame de outros municípios da Bahia ou concursos com prazo já expirado no passado.
+        1. Os dados já foram filtrados pelo coletor. Não acrescente oportunidades nem altere
+           municípios, cargos, prazos ou links fornecidos.
+        2. Descarte apenas oportunidades explicitamente suspensas, canceladas ou vencidas.
         3. Para cada edital válido, extraia no padrão minimalista:
            - orgao: Nome com (BA) (ex: 'Câmara de Feira de Santana (BA)')
            - vagas_cargo: ex: '28 vagas (Vários Cargos / TI)'
            - salario: ex: 'R$ 2.025,20'
-           - status: ex: 'Suspenso', 'Inscrições até DD/MM/AAAA', 'Previsto'
-           - link_oficial: link direto do edital
+           - status: preserve o prazo de inscrição recebido
+           - link_oficial: preserve exatamente a URL recebida
         
         Texto raspado:
         {raw_text[:35000]}
@@ -189,52 +203,62 @@ def analyze_contests_text(raw_text: str) -> Dict[str, Any]:
         candidate_models = ["gemini-2.0-flash", "gemini-1.5-flash", "gemini-2.0-flash-lite"]
         response_text = None
 
-        for model_name in candidate_models:
-            for attempt in range(2):
-                try:
-                    logger.info(f"Consultando Google Gemini ({model_name}, tentativa {attempt + 1})...")
-                    response = client.models.generate_content(
-                        model=model_name,
-                        contents=prompt,
-                        config=types.GenerateContentConfig(
-                            system_instruction=SYSTEM_INSTRUCTION,
-                            temperature=0.1,
-                            response_mime_type="application/json",
-                            response_schema={
-                                "type": "OBJECT",
-                                "properties": {
-                                    "has_relevant_it": {"type": "BOOLEAN"},
-                                    "status_code_text": {"type": "STRING"},
-                                    "reason": {"type": "STRING"},
-                                    "contests": {
-                                        "type": "ARRAY",
-                                        "items": {
-                                            "type": "OBJECT",
-                                            "properties": {
-                                                "orgao": {"type": "STRING"},
-                                                "vagas_cargo": {"type": "STRING"},
-                                                "salario": {"type": "STRING"},
-                                                "status": {"type": "STRING"},
-                                                "link_oficial": {"type": "STRING"}
-                                            },
-                                            "required": ["orgao", "vagas_cargo", "salario", "status", "link_oficial"]
+        for key_index, api_key in enumerate(api_keys, start=1):
+            client = genai.Client(api_key=api_key)
+            for model_name in candidate_models:
+                for attempt in range(2):
+                    try:
+                        logger.info(
+                            "Consultando Google Gemini (chave %d/%d, modelo %s, tentativa %d)...",
+                            key_index,
+                            len(api_keys),
+                            model_name,
+                            attempt + 1,
+                        )
+                        response = client.models.generate_content(
+                            model=model_name,
+                            contents=prompt,
+                            config=types.GenerateContentConfig(
+                                system_instruction=SYSTEM_INSTRUCTION,
+                                temperature=0.1,
+                                response_mime_type="application/json",
+                                response_schema={
+                                    "type": "OBJECT",
+                                    "properties": {
+                                        "has_relevant_it": {"type": "BOOLEAN"},
+                                        "status_code_text": {"type": "STRING"},
+                                        "reason": {"type": "STRING"},
+                                        "contests": {
+                                            "type": "ARRAY",
+                                            "items": {
+                                                "type": "OBJECT",
+                                                "properties": {
+                                                    "orgao": {"type": "STRING"},
+                                                    "vagas_cargo": {"type": "STRING"},
+                                                    "salario": {"type": "STRING"},
+                                                    "status": {"type": "STRING"},
+                                                    "link_oficial": {"type": "STRING"}
+                                                },
+                                                "required": ["orgao", "vagas_cargo", "salario", "status", "link_oficial"]
+                                            }
                                         }
-                                    }
-                                },
-                                "required": ["has_relevant_it", "status_code_text", "contests"]
-                            }
-                        ),
-                    )
-                    if response and response.text:
-                        response_text = response.text
-                        break
-                except Exception as err:
-                    err_str = str(err)
-                    logger.warning(f"Aviso no modelo {model_name}: {err_str}")
-                    if "503" in err_str or "UNAVAILABLE" in err_str or "429" in err_str:
-                        time.sleep(2)
-                    else:
-                        break
+                                    },
+                                    "required": ["has_relevant_it", "status_code_text", "contests"]
+                                }
+                            ),
+                        )
+                        if response and response.text:
+                            response_text = response.text
+                            break
+                    except Exception as err:
+                        err_str = str(err)
+                        logger.warning("Aviso no modelo %s: %s", model_name, err_str)
+                        if "503" in err_str or "UNAVAILABLE" in err_str or "429" in err_str:
+                            time.sleep(2)
+                        else:
+                            break
+                if response_text:
+                    break
             if response_text:
                 break
 
@@ -243,7 +267,7 @@ def analyze_contests_text(raw_text: str) -> Dict[str, Any]:
             filtered_contests = data.get("contests", [])
             data["contests"] = filtered_contests
             data["has_relevant_it"] = len(filtered_contests) > 0
-            logger.info(f"Análise Gemini concluída para Feira de Santana: has_relevant_it={data.get('has_relevant_it')} | Vagas={len(filtered_contests)}")
+            logger.info("Análise Gemini concluída: has_relevant_it=%s | Vagas=%d", data.get("has_relevant_it"), len(filtered_contests))
             return data
 
     except Exception as exc:

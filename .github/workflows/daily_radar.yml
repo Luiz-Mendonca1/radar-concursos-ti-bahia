@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: radar-diario-concursos-ti
+  cancel-in-progress: false
+
 jobs:
   radar-ti-job:
     name: Varredura Diária Feira de Santana & Alerta Telegram
@@ -30,6 +34,14 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Restaurar histórico de alertas
+        uses: actions/cache@v4
+        with:
+          path: data/radar.sqlite3
+          key: radar-db-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: |
+            radar-db-${{ runner.os }}-
+
       - name: 🔍 Diagnóstico Prévio dos Segredos
         run: |
           echo "=============================================="
@@ -47,16 +59,19 @@ jobs:
             echo "✅ TELEGRAM_CHAT_ID configurado."
           fi
 
-          if [ -z "${{ secrets.GEMINI_API_KEY }}" ]; then
-            echo "::warning::⚠️ Secret GEMINI_API_KEY não definido. O robô usará filtro heurístico de contingência."
+          if [ -z "${{ secrets.API_KEYS }}" ] && [ -z "${{ secrets.GEMINI_API_KEYS }}" ] && [ -z "${{ secrets.GEMINI_API_KEY }}" ]; then
+            echo "::warning::⚠️ Nenhum segredo Gemini definido. O robô usará filtro heurístico local."
           else
-            echo "✅ GEMINI_API_KEY configurada."
+            echo "✅ Chave(s) Gemini configurada(s)."
           fi
 
       - name: 🚀 Executar Varredura e Notificação (Scraper + IA + Telegram)
         env:
+          API_KEYS: ${{ secrets.API_KEYS }}
+          GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          DATABASE_PATH: data/radar.sqlite3
         run: |
           python -u main.py

@@ -1,242 +1,606 @@
-"""
-Módulo de Web Scraping Real para Concursos - Exclusivo Feira de Santana (BA).
-Coleta dados reais e dinâmicos do PCI Concursos com filtragem estrita:
-1. Somente município de Feira de Santana (BA).
-2. Somente editais ATUAIS e VÁLIDOS (ignora concursos expirados ou de anos anteriores).
-"""
+"""Collect and validate IT public-service opportunities near Feira de Santana."""
 
+from __future__ import annotations
+
+import hashlib
 import logging
 import re
+import unicodedata
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from urllib.parse import urljoin, urlparse
+
 import requests
-from bs4 import BeautifulSoup
-from datetime import datetime
-from typing import Dict, List, Optional, Tuple
-from urllib.parse import urljoin
+from bs4 import BeautifulSoup, Tag
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
-logger = logging.getLogger("ScraperPCI")
+PCI_BAHIA_URL = "https://www.pciconcursos.com.br/concursos/nordeste/"
+CONCURSOS_BAHIA_URL = "https://concursosnobrasil.com/concursos/ba/"
+PCI_RECENT_URL = "https://www.pciconcursos.com.br/ultimas/"
+REQUEST_TIMEOUT = 20
+RECENT_PUBLICATION_DAYS = 30
 
-DEFAULT_HEADERS = {
-    "User-Agent": (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-    ),
-    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
-    "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7",
-    "Referer": "https://www.google.com/",
+NEARBY_MUNICIPALITIES = (
+    "Feira de Santana",
+    "Água Fria",
+    "Amélia Rodrigues",
+    "Anguera",
+    "Antônio Cardoso",
+    "Aramari",
+    "Cabaceiras do Paraguaçu",
+    "Cachoeira",
+    "Conceição da Feira",
+    "Conceição do Jacuípe",
+    "Coração de Maria",
+    "Cruz das Almas",
+    "Governador Mangabeira",
+    "Ipecaetá",
+    "Irará",
+    "Muritiba",
+    "Ouriçangas",
+    "Pedrão",
+    "Saubara",
+    "Santa Bárbara",
+    "Santanópolis",
+    "Santo Amaro",
+    "São Félix",
+    "São Gonçalo dos Campos",
+    "São Sebastião do Passé",
+    "Sapeaçu",
+    "Tanquinho",
+    "Teodoro Sampaio",
+    "Terra Nova",
+)
+
+IT_ROLE_PATTERNS = (
+    re.compile(r"\btecnologia da informacao\b"),
+    re.compile(r"\b(?:analista|tecnico)\b.{0,35}\b(?:sistemas|informatica|redes|suporte|infraestrutura|tecnologia da informacao)\b"),
+    re.compile(r"\b(?:desenvolvedor|programador)\b"),
+    re.compile(r"\b(?:engenheiro|engenheira)\b.{0,25}\b(?:software|computacao)\b"),
+    re.compile(r"\b(?:redes de computadores|administrador de redes|banco de dados|seguranca da informacao)\b"),
+    re.compile(r"\b(?:ciencia da computacao|sistemas de informacao|analise e desenvolvimento de sistemas)\b"),
+    re.compile(r"\b(?:professor|instrutor)\b.{0,25}\binformatica\b"),
+    re.compile(r"\b(?:auxiliar|operador)\b.{0,25}\b(?:informatica|computador|sistemas)\b"),
+    re.compile(r"\bti\b"),
+)
+
+MONTHS = {
+    "janeiro": 1,
+    "fevereiro": 2,
+    "marco": 3,
+    "abril": 4,
+    "maio": 5,
+    "junho": 6,
+    "julho": 7,
+    "agosto": 8,
+    "setembro": 9,
+    "outubro": 10,
+    "novembro": 11,
+    "dezembro": 12,
 }
 
-PCI_URLS = [
-    "https://www.pciconcursos.com.br/concursos/ba/feira-de-santana",
-    "https://www.pciconcursos.com.br/concursos/nordeste/",
-]
+NUMERIC_DATE = re.compile(r"(?<!\d)(\d{1,2})/(\d{1,2})/(\d{4})(?!\d)")
+NUMERIC_DATE_RANGE = re.compile(r"(?<!\d)(\d{1,2})\s+a\s+(\d{1,2})/(\d{1,2})/(\d{4})(?!\d)")
+LONG_DATE = re.compile(
+    r"(?:(\d{1,2})\s+a\s+)?(\d{1,2})\s+de\s+"
+    r"(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|"
+    r"setembro|outubro|novembro|dezembro)(?:\s+de\s+(\d{4}))?"
+)
+WEEKDAY_PUBLISHED_DATE = re.compile(
+    r"\b(?:segunda|terca|quarta|quinta|sexta|sabado|domingo)\s+feira\s+"
+    r"(\d{1,2})\s+de\s+(janeiro|fevereiro|marco|abril|maio|junho|julho|"
+    r"agosto|setembro|outubro|novembro|dezembro)\s+de\s+(\d{4})\b"
+)
 
 
-def extract_salary(text: str) -> Optional[str]:
-    patterns = [
-        r"R$\s*[\d\.,]+\s*(?:a|até|-)\s*R$\s*[\d\.,]+",
-        r"R$\s*[\d\.,]+\s*(?:a|até|-)\s*[\d\.,]+",
-        r"(?:até|de)\s*R$\s*[\d\.,]+",
-        r"(?:salário|remuneração|vencimento(?:s)?|bolsa|ganhos)\s*(?:de|até|inicial)?\s*(?:R$\s*[\d\.,]+(?:\s*(?:a|até|-)\s*R$\s*[\d\.,]+)?)",
-        r"R$\s*[\d\.,]+",
-    ]
-    for pattern in patterns:
-        match = re.search(pattern, text, re.IGNORECASE)
-        if match:
-            val = match.group(0).strip()
-            val = re.sub(r"^(?:até|de)\s*", "", val, flags=re.I).strip()
-            return val
+@dataclass(frozen=True)
+class ListingCandidate:
+    organization: str
+    municipality: str
+    article_url: str
+    source_name: str
+    listed_deadline: date | None = None
+    recent_publication_allowed: bool = False
+
+
+@dataclass(frozen=True)
+class Contest:
+    key: str
+    title: str
+    municipality: str
+    roles: tuple[str, ...]
+    deadline: date
+    source_urls: tuple[str, ...]
+    official_urls: tuple[str, ...]
+
+
+class SourceLayoutError(RuntimeError):
+    """Raised when a source changes enough that its listings cannot be read."""
+
+
+def normalize_text(value: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", value.casefold())
+    ascii_text = "".join(char for char in decomposed if not unicodedata.combining(char))
+    return re.sub(r"[^a-z0-9]+", " ", ascii_text).strip()
+
+
+def find_municipality(text: str, url: str = "") -> str | None:
+    normalized = f" {normalize_text(text)} {normalize_text(url)} "
+    for municipality in NEARBY_MUNICIPALITIES:
+        normalized_name = normalize_text(municipality)
+        if f" {normalized_name} " in normalized:
+            return municipality
     return None
 
 
-def extract_vacancies(text: str) -> str:
-    m = re.search(r"(\d+\s*vagas?(?:\s*\+\s*\d+\s*CR)?|\d+\s*CR|\bCR\b|cadastro\s+reserva)", text, re.IGNORECASE)
-    return m.group(0).strip() if m else "Vagas a definir"
+def parse_date_values(text: str, default_year: int | None = None) -> tuple[date, ...]:
+    """Parse numeric and Portuguese month-name dates, including compact ranges."""
+    parsed: set[date] = set()
 
-
-def parse_pci_status_and_validity(date_text: str, detalhes_text: str) -> Tuple[bool, str]:
-    raw_status = (date_text or "").strip()
-    status_lower = raw_status.lower()
-    detalhes_lower = (detalhes_text or "").lower()
-
-    if any(k in status_lower or k in detalhes_lower for k in ["cancelado", "encerrado", "anulado", "finalizado"]):
-        return False, "Cancelado / Encerrado"
-
-    if "suspenso" in status_lower or "suspende" in status_lower or "suspenso" in detalhes_lower:
-        return False, "Suspenso"
-
-    if any(k in status_lower or k in detalhes_lower for k in ["previsto", "autorizado", "comissão"]):
-        return False, "Previsto"
-
-    is_prorrogado = "prorrogado" in status_lower or "prorroga" in detalhes_lower
-
-    date_match = re.search(r"(\d{2})/(\d{2})/(\d{4})", raw_status) or re.search(r"(\d{2})/(\d{2})/(\d{4})", detalhes_text)
-    if date_match:
-        d, m, y = int(date_match.group(1)), int(date_match.group(2)), int(date_match.group(3))
-        if y >= 2026:
-            prefix = "Prorrogado até " if is_prorrogado else "Inscrições até "
-            return True, f"{prefix}{date_match.group(0)}"
-        else:
-            return False, f"Expirado em {date_match.group(0)}"
-
-    if is_prorrogado:
-        return True, "Prorrogado"
-
-    return False, "Data expirada ou não informada"
-
-
-def is_feira_de_santana_contest(url: str, orgao: str, detalhes: str) -> bool:
-    url_lower = url.lower()
-    orgao_lower = orgao.lower()
-    detalhes_lower = detalhes.lower()
-
-    if "feira-de-santana" in url_lower:
-        return True
-    if "feira de santana" in orgao_lower or "feira de santana" in detalhes_lower:
-        return True
-    if "uefs" in orgao_lower:
-        return True
-    if "pmfs" in orgao_lower:
-        return True
-    if "câmara de feira" in orgao_lower or "camara de feira" in orgao_lower:
-        return True
-    if "ifba" in orgao_lower and ("feira" in detalhes_lower or "campus feira" in detalhes_lower):
-        return True
-
-    return False
-
-
-def clean_orgao_name(orgao: str) -> str:
-    clean = re.sub(r"\s*-\s*BA\b", "", orgao, flags=re.I).strip()
-    return clean
-
-
-def scrape_pci_real_url(url: str, timeout: int = 15) -> List[Dict[str, str]]:
-    logger.info(f"Conectando à URL do PCI Concursos: {url}")
-    items = []
-
-    try:
-        response = requests.get(url, headers=DEFAULT_HEADERS, timeout=timeout)
-        if response.status_code == 404:
-            logger.warning(f"URL retornou 404: {url}")
-            return items
-
-        response.raise_for_status()
-        soup = BeautifulSoup(response.text, "html.parser")
-
-        html_text = response.text
-        if "nordeste" in url and 'id="BA"' in html_text:
-            ba_idx = html_text.find('id="BA"')
-            ce_idx = html_text.find('id="CE"')
-            ba_part = html_text[ba_idx:ce_idx] if ba_idx != -1 and ce_idx != -1 else html_text[ba_idx:]
-            soup = BeautifulSoup(ba_part, "html.parser")
-
-        ca_elements = soup.select(".ca")
-        cd_elements = soup.select(".cd")
-        ce_elements = soup.select(".ce")
-
-        logger.info(f"Elementos em {url}: {len(ca_elements)} títulos (.ca), {len(cd_elements)} detalhes (.cd), {len(ce_elements)} status (.ce)")
-
-        limit = min(len(ca_elements), len(cd_elements))
-        for i in range(limit):
-            ca_tag = ca_elements[i]
-            cd_tag = cd_elements[i]
-            ce_tag = ce_elements[i] if i < len(ce_elements) else None
-
-            orgao_title = ca_tag.get_text(separator=" ", strip=True)
-            detalhes = cd_tag.get_text(separator=" ", strip=True)
-            date_status_raw = ce_tag.get_text(separator=" ", strip=True) if ce_tag else ""
-
-            link_tag = ca_tag.find("a") or cd_tag.find("a")
-            href = link_tag.get("href", "") if link_tag else ""
-            full_link = urljoin(url, href) if href else url
-
-            if orgao_title and len(detalhes) > 5:
-                is_fsa = is_feira_de_santana_contest(url, orgao_title, detalhes)
-                if not is_fsa:
-                    continue
-
-                is_current, status_desc = parse_pci_status_and_validity(date_status_raw, detalhes)
-                if not is_current:
-                    continue
-
-                salario_identificado = extract_salary(detalhes)
-                vagas = extract_vacancies(detalhes)
-                clean_orgao = clean_orgao_name(orgao_title)
-
-                is_ti = any(k in detalhes.lower() or k in orgao_title.lower() for k in [
-                    "informática", "ti", "computação", "sistemas", "tecnologia", "desenvolvedor", "redes", "suporte", "dados", "software"
-                ])
-                has_varios_cargos = "vários cargos" in detalhes.lower() or "diversos cargos" in detalhes.lower()
-
-                if not (is_ti or has_varios_cargos):
-                    continue
-
-                if has_varios_cargos:
-                    vagas_cargo = f"{vagas} (Vários Cargos / TI)"
-                else:
-                    vagas_cargo = f"{vagas} (Tecnologia da Informação)"
-
-                items.append({
-                    "orgao": clean_orgao,
-                    "detalhes": detalhes,
-                    "vagas_cargo": vagas_cargo,
-                    "salario": salario_identificado or "Consultar Edital",
-                    "status": status_desc,
-                    "link": full_link,
-                    "is_fsa": True,
-                    "localidade": "Feira de Santana - BA",
-                    "fonte_url": url,
-                })
-
-    except requests.exceptions.Timeout:
-        logger.error(f"Timeout de rede ({timeout}s) ao acessar {url}")
-    except requests.exceptions.RequestException as e:
-        logger.error(f"Falha na requisição HTTP para {url}: {e}")
-    except Exception as e:
-        logger.error(f"Erro inesperado no parsing HTML de {url}: {e}")
-
-    return items
-
-
-def collect_real_contests_text() -> str:
-    logger.info("=== INICIANDO COLETA NO PCI CONCURSOS (FEIRA DE SANTANA - VAGAS ATUAIS) ===")
-    all_extracted = []
-
-    for url in PCI_URLS:
+    def add_date(day: int, month: int, year: int | None) -> None:
+        if year is None:
+            return
         try:
-            results = scrape_pci_real_url(url)
-            if results:
-                all_extracted.extend(results)
-                logger.info(f"Coletados {len(results)} editais válidos/atuais de {url}")
-        except Exception as err:
-            logger.error(f"Erro ao processar URL {url}: {err}")
+            parsed.add(date(year, month, day))
+        except ValueError:
+            return
 
-    if not all_extracted:
-        logger.info("Nenhum edital ativo/atual de Feira de Santana aberto no momento.")
-        return ""
+    for match in NUMERIC_DATE_RANGE.finditer(text):
+        first_day, last_day, month, year = (int(value) for value in match.groups())
+        add_date(first_day, month, year)
+        add_date(last_day, month, year)
 
-    seen = set()
-    unique_items = []
-    for item in all_extracted:
-        key = (item["orgao"], item["status"], item["link"])
-        if key not in seen:
-            seen.add(key)
-            unique_items.append(item)
+    for match in NUMERIC_DATE.finditer(text):
+        day, month, year = (int(value) for value in match.groups())
+        add_date(day, month, year)
 
-    logger.info(f"Total de certames atuais/válidos em Feira de Santana: {len(unique_items)}")
+    normalized = normalize_text(text)
+    for match in LONG_DATE.finditer(normalized):
+        first_day, last_day, month_name, year_text = match.groups()
+        month = MONTHS[month_name]
+        year = int(year_text) if year_text else default_year
+        if first_day:
+            add_date(int(first_day), month, year)
+        add_date(int(last_day), month, year)
 
-    fsa_lines = []
-    for item in unique_items:
-        entry_text = (
-            f"ÓRGÃO: {item['orgao']} | "
-            f"VAGAS_CARGO: {item['vagas_cargo']} | "
-            f"SALÁRIO: {item['salario']} | "
-            f"STATUS: {item['status']} | "
-            f"DETALHES: {item['detalhes']} | "
-            f"LINK: {item['link']}"
+    return tuple(sorted(parsed))
+
+
+def is_it_role(text: str) -> bool:
+    normalized = normalize_text(text)
+    if "conhecimentos de informatica" in normalized or "nocoes de informatica" in normalized:
+        return False
+    return any(pattern.search(normalized) for pattern in IT_ROLE_PATTERNS)
+
+
+def _article_body(soup: BeautifulSoup) -> Tag:
+    return soup.find("article") or soup.find("main") or soup.body or soup
+
+
+def _text_lines(container: Tag) -> list[str]:
+    lines: list[str] = []
+    for element in container.find_all(("p", "li")):
+        text = " ".join(element.get_text(" ", strip=True).split())
+        if not text:
+            continue
+        link_text = " ".join(
+            " ".join(link.get_text(" ", strip=True).split())
+            for link in element.find_all("a")
         )
-        fsa_lines.append(entry_text)
+        if link_text and normalize_text(text) == normalize_text(link_text):
+            continue
+        lines.append(text)
+    return lines
 
-    full_text = "\n".join(fsa_lines)
-    return full_text
+
+def _job_section_lines(body: Tag) -> list[str]:
+    for heading in body.find_all(("h2", "h3")):
+        heading_text = normalize_text(heading.get_text(" ", strip=True))
+        if not any(word in heading_text for word in ("vaga", "cargo", "oportunidade")):
+            continue
+
+        section_lines: list[str] = []
+        for sibling in heading.find_next_siblings():
+            if sibling.name in ("h1", "h2", "h3"):
+                break
+            if sibling.name in ("p", "li"):
+                section_lines.extend(_text_lines(sibling))
+            else:
+                section_lines.extend(_text_lines(sibling))
+        if section_lines:
+            return section_lines
+    return _text_lines(body)
+
+
+def _it_role_lines(body: Tag) -> tuple[str, ...]:
+    roles: list[str] = []
+    for line in _job_section_lines(body):
+        if is_it_role(line) and line not in roles:
+            roles.append(line)
+    return tuple(roles[:8])
+
+
+def _registration_sentences(body: Tag) -> tuple[str, ...]:
+    sentences: list[str] = []
+    for line in _text_lines(body):
+        for sentence in re.split(r"(?<=[.!?])\s+", line):
+            normalized = normalize_text(sentence)
+            if not any(term in normalized for term in ("inscri", "inscrever")):
+                continue
+            if any(term in normalized for term in ("taxa de inscricao", "pagamento", "isencao")):
+                continue
+            if sentence not in sentences:
+                sentences.append(sentence)
+    return tuple(sentences)
+
+
+def _registration_starts_later(sentences: tuple[str, ...]) -> bool:
+    text = normalize_text(" ".join(sentences))
+    return bool(
+        re.search(
+            r"\b(?:a partir de|comecam em|comecam no dia|terao inicio|se iniciam em|abrem em)\b",
+            text,
+        )
+    )
+
+
+def _article_year(soup: BeautifulSoup, article_url: str, today: date) -> int:
+    published = _published_date(soup, article_url)
+    return published.year if published else today.year
+
+
+def _published_date(soup: BeautifulSoup, article_url: str) -> date | None:
+    for selector in (
+        'time[datetime]',
+        'meta[property="article:published_time"]',
+        'meta[itemprop="datePublished"]',
+    ):
+        element = soup.select_one(selector)
+        if element is None:
+            continue
+        raw_value = element.get("datetime") or element.get("content")
+        if not raw_value:
+            continue
+        try:
+            return datetime.fromisoformat(raw_value.replace("Z", "+00:00")).date()
+        except ValueError:
+            logging.warning("Data de publicação inválida no artigo %s", article_url)
+
+    path_date = re.search(r"/(20\d{2})/(\d{1,2})/(\d{1,2})/", urlparse(article_url).path)
+    if path_date:
+        try:
+            return date(*(int(value) for value in path_date.groups()))
+        except ValueError:
+            logging.warning("Data inválida no endereço do artigo %s", article_url)
+
+    body = _article_body(soup)
+    normalized_body = normalize_text(body.get_text(" ", strip=True))
+    match = WEEKDAY_PUBLISHED_DATE.search(normalized_body)
+    if match:
+        day, month_name, year_text = match.groups()
+        try:
+            return date(int(year_text), MONTHS[month_name], int(day))
+        except ValueError:
+            logging.warning("Data de publicação inválida no artigo %s", article_url)
+
+    match = LONG_DATE.search(normalized_body)
+    if match:
+        _, day, month_name, year_text = match.groups()
+        if year_text:
+            try:
+                return date(int(year_text), MONTHS[month_name], int(day))
+            except ValueError:
+                logging.warning("Data de publicação inválida no artigo %s", article_url)
+    return None
+
+
+def _official_links(body: Tag, article_url: str) -> tuple[str, ...]:
+    article_host = urlparse(article_url).hostname or ""
+    links: list[str] = []
+    for anchor in body.find_all("a", href=True):
+        label = normalize_text(anchor.get_text(" ", strip=True))
+        href = urljoin(article_url, anchor["href"].strip())
+        parsed_url = urlparse(href)
+        host = parsed_url.hostname or ""
+        if parsed_url.scheme not in ("http", "https") or not host:
+            continue
+        if host == article_host or host.endswith(".pciconcursos.com.br") or host.endswith(".concursosnobrasil.com"):
+            continue
+        if not any(term in label for term in ("edital", "inscricao", "inscrever", "banca", "organizador")):
+            continue
+        if href not in links:
+            links.append(href)
+    return tuple(links[:5])
+
+
+def _contest_key(organization: str, municipality: str, deadline: date) -> str:
+    normalized_organization = normalize_text(organization)
+    normalized_organization = re.sub(r"\bmunicipal\b", "", normalized_organization)
+    identity = "|".join((normalized_organization.strip(), normalize_text(municipality), deadline.isoformat()))
+    return hashlib.sha256(identity.encode("utf-8")).hexdigest()
+
+
+def parse_article(
+    candidate: ListingCandidate,
+    html: bytes,
+    today: date | None = None,
+) -> Contest | None:
+    current_day = today or date.today()
+    soup = BeautifulSoup(html, "html.parser")
+    body = _article_body(soup)
+    heading = body.find("h1") or soup.find("h1")
+    title = heading.get_text(" ", strip=True) if heading else candidate.organization
+
+    municipality = find_municipality(
+        f"{candidate.organization} {title}",
+        candidate.article_url,
+    )
+    if municipality is None:
+        return None
+
+    roles = _it_role_lines(body)
+    if not roles:
+        return None
+
+    registration_sentences = _registration_sentences(body)
+    registration_dates = parse_date_values(
+        " ".join(registration_sentences),
+        default_year=_article_year(soup, candidate.article_url, current_day),
+    )
+    if registration_dates:
+        if len(registration_dates) == 1 and _registration_starts_later(registration_sentences):
+            registration_start = registration_dates[0]
+            deadline = candidate.listed_deadline
+        else:
+            registration_start = (
+                min(registration_dates) if len(registration_dates) > 1 else None
+            )
+            deadline = max(registration_dates)
+    else:
+        registration_start = None
+        deadline = candidate.listed_deadline
+
+    if deadline is None or deadline <= current_day:
+        return None
+    if registration_start is not None and registration_start > current_day:
+        published = _published_date(soup, candidate.article_url)
+        recent_cutoff = current_day - timedelta(days=RECENT_PUBLICATION_DAYS)
+        if (
+            not candidate.recent_publication_allowed
+            or published is None
+            or published < recent_cutoff
+            or published > current_day
+        ):
+            return None
+
+    normalized_status = normalize_text(f"{title} {' '.join(registration_sentences)}")
+    if re.search(r"\b(?:cancelad\w*|suspens\w*)\b", normalized_status):
+        return None
+
+    return Contest(
+        key=_contest_key(candidate.organization, municipality, deadline),
+        title=title,
+        municipality=municipality,
+        roles=roles,
+        deadline=deadline,
+        source_urls=(candidate.article_url,),
+        official_urls=_official_links(body, candidate.article_url),
+    )
+
+
+def _fetch_soup(session: requests.Session, url: str) -> BeautifulSoup:
+    response = session.get(
+        url,
+        headers={"User-Agent": "Mozilla/5.0 (compatible; ConcursoTIBot/1.0)"},
+        timeout=REQUEST_TIMEOUT,
+    )
+    response.raise_for_status()
+    return BeautifulSoup(response.content, "html.parser")
+
+
+def _pci_candidates(session: requests.Session, today: date) -> list[ListingCandidate]:
+    soup = _fetch_soup(session, PCI_BAHIA_URL)
+    section = soup.find(id="BA")
+    if section is None or not isinstance(section.parent, Tag):
+        raise SourceLayoutError("A seção da Bahia não foi encontrada no PCI Concursos.")
+
+    candidates: list[ListingCandidate] = []
+    for sibling in section.find_next_siblings():
+        classes = sibling.get("class", [])
+        if "ua" in classes:
+            break
+        if not any(card_class in classes for card_class in ("na", "da", "ea")):
+            continue
+        link = sibling.find("a", href=True)
+        deadline_element = sibling.select_one(".ce")
+        if link is None or deadline_element is None:
+            continue
+        organization = link.get_text(" ", strip=True)
+        municipality = find_municipality(organization, link["href"])
+        deadlines = parse_date_values(deadline_element.get_text(" ", strip=True), today.year)
+        if municipality is None or not deadlines:
+            continue
+        deadline = max(deadlines)
+        if deadline <= today:
+            continue
+        candidates.append(
+            ListingCandidate(
+                organization=organization,
+                municipality=municipality,
+                article_url=urljoin(PCI_BAHIA_URL, link["href"]),
+                source_name="PCI Concursos",
+                listed_deadline=deadline,
+            )
+        )
+    return candidates
+
+
+def _pci_recent_candidates(
+    session: requests.Session,
+    today: date,
+) -> list[ListingCandidate]:
+    soup = _fetch_soup(session, PCI_RECENT_URL)
+    has_recent_heading = any(
+        "ultimas atualizacoes" in normalize_text(heading.get_text(" ", strip=True))
+        for heading in soup.find_all(("h1", "h2", "h3"))
+    )
+    if not has_recent_heading:
+        raise SourceLayoutError("A lista de últimas atualizações do PCI não foi encontrada.")
+
+    candidates: list[ListingCandidate] = []
+    for card in soup.select(".na, .da, .ea"):
+        link = card.find("a", href=True)
+        deadline_element = card.select_one(".ce")
+        if link is None or deadline_element is None:
+            continue
+        organization = link.get_text(" ", strip=True)
+        municipality = find_municipality(organization, link["href"])
+        deadlines = parse_date_values(deadline_element.get_text(" ", strip=True), today.year)
+        if municipality is None or not deadlines:
+            continue
+        deadline = max(deadlines)
+        if deadline <= today:
+            continue
+        candidates.append(
+            ListingCandidate(
+                organization=organization,
+                municipality=municipality,
+                article_url=urljoin(PCI_RECENT_URL, link["href"]),
+                source_name="PCI Concursos - últimas atualizações",
+                listed_deadline=deadline,
+                recent_publication_allowed=True,
+            )
+        )
+    return candidates
+
+
+def _concursosnobrasil_candidates(
+    session: requests.Session,
+) -> list[ListingCandidate]:
+    soup = _fetch_soup(session, CONCURSOS_BAHIA_URL)
+    heading = next(
+        (
+            element
+            for element in soup.find_all(("h1", "h2", "h3"))
+            if "concursos publicos abertos bahia" in normalize_text(element.get_text(" ", strip=True))
+        ),
+        None,
+    )
+    table = heading.find_next("table") if heading else None
+    if table is None:
+        raise SourceLayoutError("A tabela de concursos abertos da Bahia não foi encontrada.")
+
+    candidates: list[ListingCandidate] = []
+    for row in table.find_all("tr"):
+        link = row.find("a", href=True)
+        if link is None:
+            continue
+        row_text = row.get_text(" ", strip=True)
+        if "previsto" in normalize_text(row_text):
+            continue
+        organization = link.get_text(" ", strip=True)
+        municipality = find_municipality(organization, link["href"])
+        if municipality is None:
+            continue
+        candidates.append(
+            ListingCandidate(
+                organization=organization,
+                municipality=municipality,
+                article_url=urljoin(CONCURSOS_BAHIA_URL, link["href"]),
+                source_name="Concursos no Brasil",
+                recent_publication_allowed=True,
+            )
+        )
+    return candidates
+
+
+def _merge_contests(first: Contest, second: Contest) -> Contest:
+    return Contest(
+        key=first.key,
+        title=first.title,
+        municipality=first.municipality,
+        roles=tuple(dict.fromkeys(first.roles + second.roles)),
+        deadline=max(first.deadline, second.deadline),
+        source_urls=tuple(dict.fromkeys(first.source_urls + second.source_urls)),
+        official_urls=tuple(dict.fromkeys(first.official_urls + second.official_urls)),
+    )
+
+
+def _merge_candidates(first: ListingCandidate, second: ListingCandidate) -> ListingCandidate:
+    deadlines = tuple(
+        deadline
+        for deadline in (first.listed_deadline, second.listed_deadline)
+        if deadline is not None
+    )
+    return ListingCandidate(
+        organization=first.organization,
+        municipality=first.municipality,
+        article_url=first.article_url,
+        source_name=first.source_name,
+        listed_deadline=max(deadlines) if deadlines else None,
+        recent_publication_allowed=(
+            first.recent_publication_allowed or second.recent_publication_allowed
+        ),
+    )
+
+
+def scrape_contests(today: date | None = None) -> list[Contest]:
+    current_day = today or date.today()
+    sources = (
+        ("PCI Concursos", lambda session: _pci_candidates(session, current_day)),
+        (
+            "PCI Concursos - últimas atualizações",
+            lambda session: _pci_recent_candidates(session, current_day),
+        ),
+        ("Concursos no Brasil", _concursosnobrasil_candidates),
+    )
+    candidates: list[ListingCandidate] = []
+    available_sources = 0
+
+    with requests.Session() as session:
+        for source_name, collect in sources:
+            try:
+                candidates.extend(collect(session))
+            except (requests.RequestException, SourceLayoutError) as error:
+                logging.error("Falha ao consultar %s: %s", source_name, error)
+                continue
+            available_sources += 1
+
+        if available_sources == 0:
+            raise RuntimeError("Nenhuma fonte de concursos pôde ser consultada.")
+
+        candidates_by_url: dict[str, ListingCandidate] = {}
+        for candidate in candidates:
+            existing_candidate = candidates_by_url.get(candidate.article_url)
+            candidates_by_url[candidate.article_url] = (
+                _merge_candidates(existing_candidate, candidate)
+                if existing_candidate
+                else candidate
+            )
+
+        contests_by_key: dict[str, Contest] = {}
+        for candidate in candidates_by_url.values():
+            try:
+                response = session.get(
+                    candidate.article_url,
+                    headers={"User-Agent": "Mozilla/5.0 (compatible; ConcursoTIBot/1.0)"},
+                    timeout=REQUEST_TIMEOUT,
+                )
+                response.raise_for_status()
+            except requests.RequestException as error:
+                logging.warning(
+                    "Não foi possível verificar o artigo %s (%s): %s",
+                    candidate.article_url,
+                    candidate.source_name,
+                    error,
+                )
+                continue
+
+            contest = parse_article(candidate, response.content, current_day)
+            if contest is None:
+                continue
+            existing = contests_by_key.get(contest.key)
+            contests_by_key[contest.key] = (
+                _merge_contests(existing, contest) if existing else contest
+            )
+
+    return list(contests_by_key.values())
