@@ -1,7 +1,7 @@
 """
 Módulo de Análise com Inteligência Artificial usando a SDK oficial google-genai.
 Recebe o texto bruto real raspado do PCI Concursos e aplica a filtragem especializada.
-FOCO 100% EXCLUSIVO: Feira de Santana (BA) • Vagas Atuais e Disponíveis.
+FOCO: Feira de Santana (BA) e municípios próximos • Vagas Atuais e Disponíveis.
 REGRA ESTRITA:
 - Aceita GEMINI_API_KEYS/API_KEYS com várias chaves ou GEMINI_API_KEY para compatibilidade.
 - Sem chave configurada, ativa a contingência local (regex e palavras-chave)
@@ -16,24 +16,26 @@ import time
 import unicodedata
 from typing import Dict, Any, List
 
+from scraper import find_municipality
+
 logger = logging.getLogger("AiAnalyzer")
 
 SYSTEM_INSTRUCTION = """
 Você é um assistente especializado em recrutamento de TI e análise de editais de concursos públicos.
-Seu foco é 100% EXCLUSIVO no município de FEIRA DE SANTANA (BA).
+Seu foco é FEIRA DE SANTANA (BA) e municípios com sede a aproximadamente 50 km em linha reta.
 
 DIRETRIZES ESTRITAS:
-1. Considere apenas oportunidades de TI validadas pelo coletor, com inscrição em andamento
-   ou edital publicado nos últimos 30 dias e prazo futuro claramente informado.
-2. Aceite Feira de Santana e cidades próximas indicadas nos dados recebidos; não invente
+1. Considere apenas oportunidades de TI validadas pelo coletor, com inscrições abertas
+   e prazo futuro confirmado.
+2. Aceite Feira de Santana e municípios próximos indicados nos dados recebidos; não invente
    cidades, cargos, prazos, salários nem editais.
 
 3. ESTRUTURA DOS DADOS (PADRÃO MINIMALISTA):
-   Para cada edital válido com inscrição aberta, retorne:
-   - orgao: Nome do órgão com '(BA)' (ex: 'FESF-SUS - Fundação Estatal Saúde da Família (BA)')
-   - vagas_cargo: Resumo no formato '{vagas} ({cargo})' (ex: '1 vaga (Operador de Sistemas / TI)')
-   - salario: Valor exato identificado (ex: 'até R$ 12.010,20')
-   - status: Situação da inscrição (ex: 'Inscrições até 03/03/2026', 'Prorrogado até 02/02/2026')
+   Para cada edital válido, retorne:
+   - orgao: Nome do órgão com '(BA)' (ex: 'Câmara de Feira de Santana (BA)')
+   - vagas_cargo: Resumo no formato '{vagas} ({cargo})' (ex: '28 vagas (Vários Cargos / TI)')
+   - salario: Valor exato identificado (ex: 'R$ 2.025,20' ou 'Consultar Edital')
+   - status: Situação atual (ex: 'Inscrições até DD/MM/AAAA', 'Prorrogado até DD/MM/AAAA')
    - link_oficial: Link direto do edital no PCI Concursos ou portal oficial
 
 4. Se não houver oportunidade válida nos dados, retorne has_relevant_it: false.
@@ -52,18 +54,6 @@ FSA_ORGANS = [
     "uefs", "feira de santana", "pmfs",
     "prefeitura de feira", "câmara de feira", "camara de feira", "ifba",
 ]
-
-NEARBY_MUNICIPALITIES = (
-    "feira de santana", "agua fria", "amelia rodrigues", "anguera",
-    "antonio cardoso", "aramari", "cabaceiras do paraguacu", "cachoeira",
-    "conceicao da feira", "conceicao do jacuipe", "coracao de maria",
-    "cruz das almas", "governador mangabeira", "ipecaeta", "irara",
-    "muritiba", "ouricangas", "pedrao", "saubara", "santa barbara",
-    "santanopolis", "santo amaro", "sao felix", "sao goncalo dos campos",
-    "sao sebastiao do passe", "sapeacu", "tanquinho", "teodoro sampaio",
-    "terra nova",
-)
-
 
 def get_api_keys() -> List[str]:
     keys: List[str] = []
@@ -116,11 +106,13 @@ def analyze_with_local_heuristics(raw_text: str) -> Dict[str, Any]:
         detalhes_val = detalhes_m.group(1).strip() if detalhes_m else line_clean
         link_val = link_m.group(1).strip() if link_m else "https://www.pciconcursos.com.br/concursos/ba/feira-de-santana"
 
-        if not any(city in line_lower for city in NEARBY_MUNICIPALITIES):
+        if find_municipality(line_clean) is None:
             continue
 
-        status_l = status_val.lower()
-        if any(x in status_l for x in ["suspenso", "cancelado", "encerrado", "expirado"]):
+        if any(
+            status in normalize_text(status_val)
+            for status in ("cancel", "suspens", "encerr", "expir", "finaliz")
+        ):
             continue
 
         has_direct_it = any(kw in line_lower for kw in IT_KEYWORDS)
@@ -183,7 +175,7 @@ def analyze_contests_text(raw_text: str) -> Dict[str, Any]:
 
         prompt = f"""
         Você é um assistente especializado em recrutamento de TI e análise de editais de concursos públicos.
-        Considere Feira de Santana e as cidades próximas mencionadas explicitamente nos dados.
+        Considere Feira de Santana e municípios com sede a aproximadamente 50 km em linha reta.
         
         DIRETRIZES:
         1. Os dados já foram filtrados pelo coletor. Não acrescente oportunidades nem altere

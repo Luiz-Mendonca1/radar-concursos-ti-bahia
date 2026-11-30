@@ -18,6 +18,12 @@ CONCURSOS_BAHIA_URL = "https://concursosnobrasil.com/concursos/ba/"
 PCI_RECENT_URL = "https://www.pciconcursos.com.br/ultimas/"
 REQUEST_TIMEOUT = 20
 RECENT_PUBLICATION_DAYS = 30
+CLOSED_REGISTRATION_PATTERNS = (
+    re.compile(r"\binscricoes\s+(?:ja\s+)?(?:foram\s+|estao\s+)?encerrad\w*\b"),
+    re.compile(r"\binscricoes\s+(?:ja\s+)?(?:foram\s+)?finalizad\w*\b"),
+    re.compile(r"\bperiodo\s+de\s+inscricoes\s+(?:ja\s+)?(?:foi\s+)?encerrad\w*\b"),
+    re.compile(r"\bprazo\s+(?:para\s+)?inscricao\s+(?:ja\s+)?(?:foi\s+)?encerrad\w*\b"),
+)
 
 NEARBY_MUNICIPALITIES = (
     "Feira de Santana",
@@ -25,7 +31,6 @@ NEARBY_MUNICIPALITIES = (
     "Amélia Rodrigues",
     "Anguera",
     "Antônio Cardoso",
-    "Aramari",
     "Cabaceiras do Paraguaçu",
     "Cachoeira",
     "Conceição da Feira",
@@ -38,14 +43,13 @@ NEARBY_MUNICIPALITIES = (
     "Muritiba",
     "Ouriçangas",
     "Pedrão",
-    "Saubara",
     "Santa Bárbara",
     "Santanópolis",
     "Santo Amaro",
     "São Félix",
     "São Gonçalo dos Campos",
-    "São Sebastião do Passé",
-    "Sapeaçu",
+    "Santo Estêvão",
+    "Serra Preta",
     "Tanquinho",
     "Teodoro Sampaio",
     "Terra Nova",
@@ -243,9 +247,9 @@ def _registration_starts_later(sentences: tuple[str, ...]) -> bool:
     )
 
 
-def _article_year(soup: BeautifulSoup, article_url: str, today: date) -> int:
+def _article_year(soup: BeautifulSoup, article_url: str, today: date) -> int | None:
     published = _published_date(soup, article_url)
-    return published.year if published else today.year
+    return published.year if published and published <= today else None
 
 
 def _published_date(soup: BeautifulSoup, article_url: str) -> date | None:
@@ -341,6 +345,12 @@ def parse_article(
     if not roles:
         return None
 
+    article_text = normalize_text(f"{title} {body.get_text(' ', strip=True)}")
+    if re.search(r"\b(?:cancelad\w*|suspens\w*)\b", article_text) or any(
+        pattern.search(article_text) for pattern in CLOSED_REGISTRATION_PATTERNS
+    ):
+        return None
+
     registration_sentences = _registration_sentences(body)
     registration_dates = parse_date_values(
         " ".join(registration_sentences),
@@ -371,10 +381,6 @@ def parse_article(
             or published > current_day
         ):
             return None
-
-    normalized_status = normalize_text(f"{title} {' '.join(registration_sentences)}")
-    if re.search(r"\b(?:cancelad\w*|suspens\w*)\b", normalized_status):
-        return None
 
     return Contest(
         key=_contest_key(candidate.organization, municipality, deadline),

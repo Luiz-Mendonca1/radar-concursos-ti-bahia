@@ -63,6 +63,6 @@ O arquivo `.github/workflows/daily_radar.yml` está configurado com o agendament
 schedule:
   - cron: '0 10 * * *' # 10:00 UTC = 07:00 da manhã (Horário de Brasília/Bahia)
 ```
-O coletor notifica somente cargos explicitamente relacionados a TI, em Feira de Santana e municípios próximos, com prazo futuro confirmado. Não envia mensagens nos dias sem oportunidades válidas e persiste os concursos já enviados no cache do workflow.
+O coletor notifica somente cargos explicitamente relacionados a TI, em Feira de Santana e municípios cujas sedes ficam a aproximadamente 50 km em linha reta, com prazo futuro confirmado. Não envia mensagens nos dias sem oportunidades válidas e persiste os concursos já enviados no cache do workflow.
 
 Você também pode disparar manualmente a qualquer momento na aba **Actions** > **Radar Diário de Concursos TI - Exclusivo Feira de Santana (BA)** > **Run workflow**.
